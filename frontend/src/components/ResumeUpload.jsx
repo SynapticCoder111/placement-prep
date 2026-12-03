@@ -179,6 +179,12 @@ export default function ResumeUpload({ onUploaded }) {
         if (typeof savedRoleSkillsSource === "string") {
           nextStored.targetRoleSkillsSource = savedRoleSkillsSource;
         }
+        if (Array.isArray(data?.data?.predictedRoles)) {
+          nextStored.predictedRoles = data.data.predictedRoles;
+        }
+        if (typeof data?.data?.resumeSummary === "string") {
+          nextStored.resumeSummary = data.data.resumeSummary;
+        }
 
         localStorage.setItem("user", JSON.stringify(nextStored));
       } catch {
@@ -335,6 +341,43 @@ export default function ResumeUpload({ onUploaded }) {
                 No known skills detected. Try a more detailed resume.
               </p>
             )}
+
+            {result.resumeSummary && (
+              <p className="mt-3 rounded-lg border border-white/10 bg-slate-950/40 px-3 py-2 text-xs leading-5 text-slate-300">
+                {result.resumeSummary}
+              </p>
+            )}
+
+            {Array.isArray(result.predictedRoles) &&
+              result.predictedRoles.length > 0 && (
+                <div className="mt-3 border-t border-white/10 pt-3">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                    Predicted role options
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {result.predictedRoles.map((item, idx) => (
+                      <div
+                        key={`${item.role}-${idx}`}
+                        className="rounded-lg border border-white/10 bg-slate-950/35 px-3 py-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-white">
+                            {item.role}
+                          </span>
+                          <span className="rounded-full border border-emerald-400/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">
+                            {item.fitLevel || "Moderate"}
+                          </span>
+                        </div>
+                        {item.reason && (
+                          <p className="mt-1 text-[11px] leading-4 text-slate-400">
+                            {item.reason}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
           </motion.div>
         )}
       </AnimatePresence>

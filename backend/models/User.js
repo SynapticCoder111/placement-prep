@@ -59,6 +59,32 @@ const userSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    // AI-predicted role options grounded in the uploaded resume.
+    predictedRoles: {
+      type: [
+        new mongoose.Schema(
+          {
+            role: { type: String, trim: true, default: "" },
+            fitLevel: {
+              type: String,
+              enum: ["Strong", "Moderate", "Stretch"],
+              default: "Moderate",
+            },
+            reason: { type: String, trim: true, default: "" },
+            evidence: { type: String, trim: true, default: "" },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+    // Factual 1-2 sentence summary generated from the resume.
+    resumeSummary: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 2000,
+    },
     // Most recent mock-interview scores (newest last, capped at 20).
     interviewScores: {
       type: [Number],

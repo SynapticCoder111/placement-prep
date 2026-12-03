@@ -8,11 +8,13 @@ const {
   analyzeRoleGap,
   buildMissingSkillDetails,
 } = require("../utils/skillExtractor");
-const { resolveRoleSkills } = require("../utils/roleSkillGenerator");
+const { resolveRoleSkills } = require("../services/roleSkillService");
+const { extractResumeProfileWithLLM } = require("../llm/resumeLlmAnalyzer");
 const {
   generateRoadmap: buildRoadmap,
   generateMonthlyRoadmap,
 } = require("../utils/roadmapGenerator");
+const { cleanText, normalizeMissingInput } = require("../utils/textUtils");
 
 const MAX_RESUME_CHARS = 200000;
 
@@ -21,46 +23,6 @@ const MAX_RESUME_CHARS = 200000;
 const DELETE_FILE_AFTER_PARSE = true;
 
 const DEFAULT_TARGET_ROLE = "Full Stack Developer";
-
-function cleanText(raw) {
-  return String(raw || "")
-    .replace(/\u0000/g, "")
-    .replace(/\r\n/g, "\n")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
-
-function normalizeMissingInput(value) {
-  if (!Array.isArray(value)) return [];
-
-  const seen = new Set();
-  const details = [];
-
-  for (const item of value) {
-    const skill =
-      typeof item === "string"
-        ? item.trim()
-        : item && typeof item === "object" && typeof item.skill === "string"
-          ? item.skill.trim()
-          : "";
-
-    if (!skill || seen.has(skill.toLowerCase())) continue;
-    seen.add(skill.toLowerCase());
-
-    details.push(
-      item && typeof item === "object"
-        ? {
-            skill,
-            severity: item.severity,
-            reason: item.reason,
-          }
-        : { skill }
-    );
-  }
-
-  return details;
-}
 
 /* -------------------------------------------------------------------------
    POST /api/resume/upload  (protected, multipart field: "resume")
@@ -114,11 +76,25 @@ async function uploadResume(req, res) {
 
     const savedText = resumeText.slice(0, MAX_RESUME_CHARS);
 
-    // Regex/dictionary extraction over the parsed resume text.
-    const resumeSkills = extractSkills(savedText);
+    // Extract verified skills, predicted roles, and factual summary via LLM
+    // when available, automatically falling back to deterministic extraction.
+    const profile = await extractResumeProfileWithLLM({
+      resumeText: savedText,
+      targetRole,
+    });
+    const resumeSkills = Array.isArray(profile.skills)
+      ? profile.skills
+      : extractSkills(savedText);
+    const predictedRoles = Array.isArray(profile.predictedRoles)
+      ? profile.predictedRoles
+      : [];
+    const resumeSummary =
+      typeof profile.experienceSummary === "string"
+        ? profile.experienceSummary
+        : "";
 
     // Preset roles reuse the curated profile. Unknown/custom roles get an
-    // AI-generated profile, with a curated fallback when OpenAI is unavailable.
+    // AI-generated profile, with a curated fallback when LLM is unavailable.
     const roleProfile = await resolveRoleSkills({ role: targetRole });
     const resolvedTargetRole = roleProfile.role || targetRole;
 
@@ -129,13 +105,15 @@ async function uploadResume(req, res) {
         resumeSkills,
         // Legacy alias used by the dashboard's skills strip.
         skills: resumeSkills,
+        predictedRoles,
+        resumeSummary,
         targetRole: resolvedTargetRole,
         targetRoleSkills: roleProfile.skills,
         targetRoleSkillsSource: roleProfile.source,
       },
       { returnDocument: "after", runValidators: true }
     ).select(
-      "name email skills resumeSkills targetRole targetRoleSkills targetRoleSkillsSource"
+      "name email skills resumeSkills predictedRoles resumeSummary targetRole targetRoleSkills targetRoleSkillsSource"
     );
 
     if (!user) {
@@ -155,6 +133,10 @@ async function uploadResume(req, res) {
         resumeSkills: user.resumeSkills,
         // Legacy alias for the existing skills strip.
         skills: user.resumeSkills,
+        predictedRoles: user.predictedRoles || [],
+        resumeSummary: user.resumeSummary || "",
+        extractionSource: profile.source || "rules",
+        extractionModel: profile.model || null,
         preview: savedText.slice(0, 300),
       },
     });
@@ -202,7 +184,7 @@ async function generateRoadmap(req, res) {
 
   try {
     const user = await User.findById(req.user.id).select(
-      "resumeSkills skills targetRole targetRoleSkills targetRoleSkillsSource"
+      "resumeSkills skills resumeText targetRole targetRoleSkills targetRoleSkillsSource"
     );
 
     if (!user) {
@@ -227,8 +209,10 @@ async function generateRoadmap(req, res) {
           : Array.isArray(user.skills)
             ? user.skills
             : [];
+      const hasResumeText =
+        typeof user.resumeText === "string" && user.resumeText.trim().length > 0;
 
-      if (resumeSkills.length === 0) {
+      if (!hasResumeText && resumeSkills.length === 0) {
         return res.status(400).json({
           success: false,
           message: "Upload a resume before generating a preparation roadmap.",

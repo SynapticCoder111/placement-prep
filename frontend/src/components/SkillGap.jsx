@@ -4,6 +4,7 @@ import axios from "axios";
 import {
   AlertCircle,
   BrainCircuit,
+  Briefcase,
   CheckCircle2,
   Gauge,
   Loader2,
@@ -16,6 +17,44 @@ import { API_BASE_URL, getErrorMessage } from "../api";
 import { IconBadge, Skeleton } from "./ui";
 
 const SEVERITY_RANK = { High: 0, Medium: 1, Low: 2 };
+const CUSTOM_ROLE_OPTION = "__custom__";
+const DEFAULT_TARGET_ROLE = "Frontend Developer";
+const ROLE_OPTIONS = [
+  "Frontend Developer",
+  "Backend Developer",
+  "Full Stack Developer",
+  "Software Engineer",
+  "Data Analyst",
+  "Data Scientist",
+  "UI/UX Designer",
+  "Marketing",
+  "HR",
+  "Teacher",
+  "Lawyer",
+  "Civil Engineer",
+];
+
+function readStoredRole() {
+  try {
+    const stored = JSON.parse(localStorage.getItem("user"));
+    return typeof stored?.targetRole === "string"
+      ? stored.targetRole.trim()
+      : "";
+  } catch {
+    return "";
+  }
+}
+
+function toRoleInputState(rawRole) {
+  const role = typeof rawRole === "string" ? rawRole.trim() : "";
+  if (!role || /^other(\s*\(.*\))?$/i.test(role)) {
+    return { selection: DEFAULT_TARGET_ROLE, customRole: "" };
+  }
+  if (ROLE_OPTIONS.includes(role)) {
+    return { selection: role, customRole: "" };
+  }
+  return { selection: CUSTOM_ROLE_OPTION, customRole: role };
+}
 
 function toneFor(percentage) {
   if (percentage >= 70) {
@@ -108,10 +147,31 @@ function normalizeMissingSkills(result) {
     );
 }
 
-export default function SkillGap({ result = null, onAnalyzed }) {
+export default function SkillGap({
+  targetRole: userTargetRole = "",
+  result = null,
+  onAnalyzed,
+}) {
+  const syncedRole = (userTargetRole || "").trim();
+  const fallbackRole =
+    syncedRole || (result?.targetRole || "").trim() || readStoredRole();
+  const derivedRole = toRoleInputState(fallbackRole);
+  const [editedRole, setEditedRole] = useState(null);
   const [jobDescription, setJobDescription] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const hasMatchingEdit =
+    editedRole !== null && editedRole.forPropRole === syncedRole;
+  const roleSelection = hasMatchingEdit
+    ? editedRole.selection
+    : derivedRole.selection;
+  const customRole = hasMatchingEdit
+    ? editedRole.customRole
+    : derivedRole.customRole;
+
+  const activeTargetRole =
+    roleSelection === CUSTOM_ROLE_OPTION ? customRole.trim() : roleSelection;
 
   async function handleAnalyze(event) {
     event.preventDefault();
@@ -124,13 +184,21 @@ export default function SkillGap({ result = null, onAnalyzed }) {
       return;
     }
 
+    if (!activeTargetRole && !jobDescription.trim()) {
+      setError("Enter a target role or paste a job description.");
+      return;
+    }
+
     setLoading(true);
     setError("");
 
     try {
       const { data } = await axios.post(
         `${API_BASE_URL}/resume/analyze`,
-        { jobDescription: jobDescription.trim() },
+        {
+          targetRole: activeTargetRole,
+          jobDescription: jobDescription.trim(),
+        },
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
@@ -151,6 +219,14 @@ export default function SkillGap({ result = null, onAnalyzed }) {
   const matched = normalizeSkillNames(
     result?.matched ?? result?.matchedSkills ?? []
   );
+  const matchedDetails = Array.isArray(result?.matchedDetails)
+    ? result.matchedDetails
+    : [];
+  const evidenceBySkill = new Map(
+    matchedDetails
+      .filter((item) => item?.skill && item?.evidence)
+      .map((item) => [String(item.skill).toLowerCase(), item.evidence])
+  );
   const required = normalizeSkillNames(
     result?.requiredSkills ??
       result?.extractedJdSkills ??
@@ -160,6 +236,9 @@ export default function SkillGap({ result = null, onAnalyzed }) {
   const missingSkills = normalizeMissingSkills(result);
   const highPriority = missingSkills.filter((item) => item.severity === "High");
   const lowPriority = missingSkills.filter((item) => item.severity !== "High");
+  const predictedRoles = Array.isArray(result?.predictedRoles)
+    ? result.predictedRoles
+    : [];
   const matchPercentage = Math.min(
     100,
     Math.max(0, Math.round(Number(result?.matchPercentage) || 0))
@@ -189,13 +268,69 @@ export default function SkillGap({ result = null, onAnalyzed }) {
             Skill gap analysis
           </h2>
           <p className="mt-0.5 text-sm text-slate-400">
-            Compare your resume with your target role, or paste a custom job
+            Compare your resume against your target role and an optional job
             description.
           </p>
         </div>
       </header>
 
       <form onSubmit={handleAnalyze} className="relative mt-5">
+        <div className="mb-3">
+          <label
+            htmlFor="gap-target-role"
+            className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400"
+          >
+            <Briefcase className="h-3 w-3 text-slate-500" />
+            Target role
+          </label>
+          <select
+            id="gap-target-role"
+            value={roleSelection}
+            onChange={(event) => {
+              const nextRole = event.target.value;
+              setEditedRole({
+                forPropRole: syncedRole,
+                selection: nextRole,
+                customRole: nextRole === CUSTOM_ROLE_OPTION ? customRole : "",
+              });
+            }}
+            disabled={loading}
+            className="premium-input premium-select"
+          >
+            {ROLE_OPTIONS.map((role) => (
+              <option key={role} value={role}>
+                {role}
+              </option>
+            ))}
+            <option value={CUSTOM_ROLE_OPTION}>
+              Other (Type your custom role)
+            </option>
+          </select>
+
+          {roleSelection === CUSTOM_ROLE_OPTION && (
+            <div className="relative mt-2">
+              <Sparkles className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-300" />
+              <input
+                id="gap-custom-target-role"
+                type="text"
+                value={customRole}
+                onChange={(event) =>
+                  setEditedRole({
+                    forPropRole: syncedRole,
+                    selection: CUSTOM_ROLE_OPTION,
+                    customRole: event.target.value,
+                  })
+                }
+                maxLength={80}
+                disabled={loading}
+                placeholder="e.g. Clinical Trial Coordinator"
+                autoComplete="off"
+                className="premium-input has-icon"
+              />
+            </div>
+          )}
+        </div>
+
         <label
           htmlFor="job-description"
           className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400"
@@ -205,14 +340,15 @@ export default function SkillGap({ result = null, onAnalyzed }) {
         </label>
         <textarea
           id="job-description"
-          rows={6}
+          rows={5}
           value={jobDescription}
           onChange={(event) => setJobDescription(event.target.value)}
-          placeholder="Paste a job description to override your saved target role..."
+          placeholder="Paste a job description to analyze together with your target role..."
           className="premium-input resize-y py-3"
         />
         <p className="mt-1 text-xs text-slate-500">
-          Leave this blank to use the target role saved with your resume.
+          Optional. When provided, your resume is evaluated against both your
+          target role and this job description.
         </p>
 
         {error && (
@@ -289,8 +425,8 @@ export default function SkillGap({ result = null, onAnalyzed }) {
               </div>
               <div className="flex flex-wrap items-center justify-end gap-1.5">
                 <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">
-                  {result.source === "jobDescription"
-                    ? "Custom JD"
+                  {result.usedJobDescription || result.source === "jobDescription"
+                    ? "Role + JD"
                     : result.requiredSkillsSource === "ai"
                       ? "AI role profile"
                       : "Role profile"}
@@ -309,6 +445,11 @@ export default function SkillGap({ result = null, onAnalyzed }) {
                   )}
                   {analysisSource}
                 </span>
+                {result.analysis?.model && (
+                  <span className="rounded-full border border-cyan-400/20 bg-cyan-500/10 px-2.5 py-1 text-[9px] font-semibold tracking-wide text-cyan-200">
+                    {result.analysis.model}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -367,8 +508,8 @@ export default function SkillGap({ result = null, onAnalyzed }) {
 
             <div className="glass-inset mt-4 rounded-xl p-3">
               <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
-                {result.source === "jobDescription"
-                  ? "JD requires:"
+                {result.usedJobDescription || result.source === "jobDescription"
+                  ? "Role & JD require:"
                   : "Role requires:"}
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -392,9 +533,41 @@ export default function SkillGap({ result = null, onAnalyzed }) {
             <SkillList
               title="Matched skills"
               skills={matched}
+              evidenceBySkill={evidenceBySkill}
+              matchedDetails={matchedDetails}
               chipClass="border-emerald-400/15 bg-emerald-500/10 text-emerald-200"
               emptyText="No required skills matched yet."
             />
+
+            {predictedRoles.length > 0 && (
+              <div className="glass-inset mt-4 rounded-xl p-3">
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                  Predicted role options
+                </p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {predictedRoles.map((item, idx) => (
+                    <div
+                      key={`${item.role}-${idx}`}
+                      className="rounded-lg border border-white/[0.06] bg-slate-950/35 px-3 py-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-white">
+                          {item.role}
+                        </span>
+                        <span className="rounded-full border border-emerald-400/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">
+                          {item.fitLevel || "Moderate"}
+                        </span>
+                      </div>
+                      {item.reason && (
+                        <p className="mt-1 text-[11px] leading-4 text-slate-400">
+                          {item.reason}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -504,7 +677,14 @@ function PriorityGroup({ title, subtitle, items = [], tone, emptyText }) {
   );
 }
 
-function SkillList({ title, skills = [], chipClass, emptyText }) {
+function SkillList({
+  title,
+  skills = [],
+  evidenceBySkill,
+  matchedDetails = [],
+  chipClass,
+  emptyText,
+}) {
   return (
     <div className="mt-4">
       <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
@@ -512,18 +692,38 @@ function SkillList({ title, skills = [], chipClass, emptyText }) {
       </p>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {skills.length > 0 ? (
-          skills.map((skill) => (
-            <span
-              key={skill}
-              className={`rounded-full border px-2.5 py-1 text-xs font-medium ${chipClass}`}
-            >
-              {skill}
-            </span>
-          ))
+          skills.map((skill) => {
+            const evidence = evidenceBySkill?.get(skill.toLowerCase());
+            return (
+              <span
+                key={skill}
+                title={evidence ? `Resume evidence: "${evidence}"` : undefined}
+                className={`rounded-full border px-2.5 py-1 text-xs font-medium ${chipClass}`}
+              >
+                {skill}
+              </span>
+            );
+          })
         ) : (
           <span className="text-xs text-slate-500">{emptyText}</span>
         )}
       </div>
+
+      {matchedDetails.length > 0 && (
+        <div className="mt-2.5 space-y-1">
+          {matchedDetails.slice(0, 5).map((item, idx) => (
+            <p
+              key={`${item.skill}-${idx}`}
+              className="text-[11px] leading-4 text-slate-400"
+            >
+              <span className="font-semibold text-emerald-300">
+                {item.skill}:
+              </span>{" "}
+              &ldquo;{item.evidence}&rdquo;
+            </p>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

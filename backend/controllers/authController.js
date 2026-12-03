@@ -61,6 +61,8 @@ async function registerUser(req, res) {
         skills: user.skills || [],
         targetRole: user.targetRole || "",
         resumeSkills: user.resumeSkills || [],
+        predictedRoles: user.predictedRoles || [],
+        resumeSummary: user.resumeSummary || "",
       },
     });
   } catch (err) {
@@ -144,6 +146,8 @@ async function loginUser(req, res) {
         skills: user.skills || [],
         targetRole: user.targetRole || "",
         resumeSkills: user.resumeSkills || [],
+        predictedRoles: user.predictedRoles || [],
+        resumeSummary: user.resumeSummary || "",
       },
     });
   } catch (err) {

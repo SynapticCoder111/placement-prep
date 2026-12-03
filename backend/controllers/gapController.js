@@ -5,31 +5,14 @@ const {
   analyzeRoleGap,
   detectRole,
 } = require("../utils/skillExtractor");
-const { resolveRoleSkills } = require("../utils/roleSkillGenerator");
-const { analyzeSkillGapWithAI } = require("./aiController");
-
-/**
- * Caches an AI/fallback profile on the user when they analyze a custom role
- * that predates the targetRoleSkills field.
- */
-async function cacheRoleSkills(user, targetRole, profile) {
-  if (!targetRole || !profile || profile.skills.length === 0) return;
-  if (profile.source === "predefined" || profile.source === "stored") return;
-  if (resolveTargetRole(user.targetRole) !== targetRole) return;
-  if (Array.isArray(user.targetRoleSkills) && user.targetRoleSkills.length > 0) {
-    return;
-  }
-
-  await User.updateOne(
-    { _id: user._id },
-    {
-      $set: {
-        targetRoleSkills: profile.skills,
-        targetRoleSkillsSource: profile.source,
-      },
-    }
-  ).catch((err) => console.error("cacheRoleSkills error:", err.message));
-}
+const { resolveRoleSkills } = require("../services/roleSkillService");
+const { getLlmConfig } = require("../llm/groqClient");
+const { analyzeResumeWithLLM } = require("../llm/resumeLlmAnalyzer");
+const {
+  analyzeSkillGapWithAI,
+  cacheRoleSkills,
+  mergeUniqueSkills,
+} = require("../services/gapAnalysisService");
 
 /* -------------------------------------------------------------------------
    POST /api/resume/analyze  (protected)
@@ -55,7 +38,7 @@ async function analyzeGap(req, res) {
 
   try {
     const user = await User.findById(req.user.id).select(
-      "resumeSkills skills targetRole targetRoleSkills targetRoleSkillsSource resumeText"
+      "resumeSkills skills targetRole targetRoleSkills targetRoleSkillsSource resumeText predictedRoles"
     );
 
     if (!user) {
@@ -68,8 +51,10 @@ async function analyzeGap(req, res) {
         : Array.isArray(user.skills)
           ? user.skills
           : [];
+    const resumeText = typeof user.resumeText === "string" ? user.resumeText : "";
+    const hasResumeText = resumeText.trim().length > 0;
 
-    if (resumeSkills.length === 0) {
+    if (!hasResumeText && resumeSkills.length === 0) {
       return res.status(400).json({
         success: false,
         message: "Upload a resume before running a skill-gap analysis.",
@@ -81,14 +66,70 @@ async function analyzeGap(req, res) {
     const detectedRole = detectRole(jobDescription);
     const analysisRole = targetRole || detectedRole || "";
     const analysisRoleLabel = analysisRole || "the target role";
+    const storedPredictedRoles = Array.isArray(user.predictedRoles)
+      ? user.predictedRoles
+      : [];
 
+    // Primary path: Zero-hallucination LLM analysis over full resumeText,
+    // anchoring on targetRole and incorporating jobDescription when provided.
+    if (hasResumeText && getLlmConfig().apiKey && (analysisRole || jobDescription)) {
+      const llmAnalysis = await analyzeResumeWithLLM({
+        resumeText,
+        resumeSkills,
+        targetRole: analysisRoleLabel,
+        jobDescription,
+      });
+
+      if (llmAnalysis?.ok) {
+        const mergedResumeSkills = mergeUniqueSkills(
+          resumeSkills,
+          llmAnalysis.matched
+        );
+        const analysisSource = jobDescription ? "jobDescription" : "targetRole";
+
+        return res.status(200).json({
+          success: true,
+          data: {
+            matched: llmAnalysis.matched,
+            missing: llmAnalysis.missing,
+            matchPercentage: llmAnalysis.matchPercentage,
+            readinessScore: llmAnalysis.readinessScore,
+            missingSkills: llmAnalysis.missingSkills,
+            missingSkillDetails: llmAnalysis.missingSkills,
+            missingSkillNames: llmAnalysis.missing,
+            roadmap: llmAnalysis.roadmap,
+            analysis: {
+              summary: llmAnalysis.summary,
+              source: "ai",
+              model: llmAnalysis.model || null,
+            },
+            targetRole: analysisRole || null,
+            requiredSkills: llmAnalysis.requiredSkills,
+            requiredSkillsSource: "ai",
+            roleSkillsModel: llmAnalysis.model || null,
+            source: analysisSource,
+            jobSkills: jobDescription ? llmAnalysis.requiredSkills : [],
+            resumeSkills: mergedResumeSkills,
+            matchedSkills: llmAnalysis.matched,
+            extractedJdSkills: llmAnalysis.requiredSkills,
+            predictedRoles: llmAnalysis.predictedRoles?.length
+              ? llmAnalysis.predictedRoles
+              : storedPredictedRoles,
+            matchedDetails: llmAnalysis.matchedDetails || [],
+            evidenceVerified: true,
+            usedJobDescription: Boolean(jobDescription),
+          },
+        });
+      }
+    }
+
+    // Deterministic rule-based fallback when LLM is not configured or fails.
     let requiredSkills = [];
     let requiredSkillsSource = "targetRole";
     let roleSkillsModel = null;
     let source = "targetRole";
     let jobSkills = [];
 
-    // A custom JD takes priority when it contains recognizable skills.
     if (jobDescription) {
       jobSkills = getJobSkills(jobDescription);
       if (jobSkills.length > 0) {
@@ -98,8 +139,6 @@ async function analyzeGap(req, res) {
       }
     }
 
-    // Fall back to the selected/detected role. Custom roles use the profile
-    // generated at upload time (or generate one now for older accounts).
     if (requiredSkills.length === 0 && analysisRole) {
       const roleProfile = await resolveRoleSkills({
         role: analysisRole,
@@ -122,14 +161,11 @@ async function analyzeGap(req, res) {
 
     const gap = analyzeRoleGap(resumeSkills, requiredSkills);
 
-    // The deterministic gap stays authoritative; AI enriches severity,
-    // reasons, summary and the month-by-month roadmap. If OpenAI is not
-    // configured, this returns a complete rule-based analysis instead.
     const details = await analyzeSkillGapWithAI({
       role: analysisRoleLabel,
       resumeSkills,
       requiredSkills,
-      resumeText: user.resumeText || "",
+      resumeText,
       gap,
     });
 
@@ -157,6 +193,10 @@ async function analyzeGap(req, res) {
         // Backwards-compatible aliases for the previous frontend.
         matchedSkills: gap.matched,
         extractedJdSkills: requiredSkills,
+        predictedRoles: storedPredictedRoles,
+        matchedDetails: [],
+        evidenceVerified: false,
+        usedJobDescription: Boolean(jobDescription),
       },
     });
   } catch (err) {
