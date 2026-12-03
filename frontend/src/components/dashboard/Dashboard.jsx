@@ -1,22 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  Bot,
-  BrainCircuit,
-  FileText,
-  Map as MapIcon,
-  Sparkles,
-} from "lucide-react";
 import api from "../../api";
 import { EMPTY_INTERVIEW_STATS } from "../../constants/ui";
 import ResumeUpload from "../ResumeUpload";
 import SkillGap from "../SkillGap";
 import Roadmap from "../Roadmap";
 import MockInterview from "../MockInterview";
-import { Reveal, SectionHeading } from "../ui";
+import { Reveal } from "../ui";
 import DashboardHeader from "./DashboardHeader";
 import WelcomePanel from "./WelcomePanel";
 
-export default function Dashboard({ user, onLogout, onSkillsUpdated }) {
+export default function Dashboard({
+  user,
+  onLogout,
+  onSkillsUpdated,
+  theme,
+  onToggleTheme,
+}) {
   const [gapResult, setGapResult] = useState(null);
   const [gapLoading, setGapLoading] = useState(true);
   const [interviewStats, setInterviewStats] = useState(EMPTY_INTERVIEW_STATS);
@@ -27,14 +26,6 @@ export default function Dashboard({ user, onLogout, onSkillsUpdated }) {
   const skills = Array.isArray(user?.skills) ? user.skills : [];
   const targetRole =
     user?.targetRole || gapResult?.targetRole || "No role selected";
-  const initials =
-    name === "there"
-      ? "?"
-      : name
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((part) => part[0].toUpperCase())
-          .join("");
 
   const refreshGap = useCallback(async () => {
     setGapLoading(true);
@@ -151,15 +142,15 @@ export default function Dashboard({ user, onLogout, onSkillsUpdated }) {
       <DashboardHeader
         name={name}
         email={user?.email}
-        initials={initials}
         onLogout={onLogout}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
       />
 
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <WelcomePanel
           firstName={firstName}
           email={user?.email}
-          initials={initials}
           targetRole={targetRole}
           skills={skills}
           interviewStats={interviewStats}
@@ -169,24 +160,12 @@ export default function Dashboard({ user, onLogout, onSkillsUpdated }) {
           summary={summary}
         />
 
-        <div className="mt-8 grid gap-6 lg:grid-cols-2">
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <Reveal delay={0.02}>
-            <SectionHeading
-              number="1"
-              icon={FileText}
-              title="Resume upload & role selection"
-              description="Upload a text-based PDF and choose the role you are targeting."
-            />
             <ResumeUpload onUploaded={handleResumeUploaded} />
           </Reveal>
 
           <Reveal delay={0.08}>
-            <SectionHeading
-              number="2"
-              icon={BrainCircuit}
-              title="Skill gap analysis"
-              description="See what matches the role and what you still need to learn."
-            />
             <SkillGap
               targetRole={user?.targetRole}
               result={gapResult}
@@ -195,33 +174,18 @@ export default function Dashboard({ user, onLogout, onSkillsUpdated }) {
           </Reveal>
         </div>
 
-        <Reveal delay={0.06} className="mt-8">
-          <SectionHeading
-            number="3"
-            icon={MapIcon}
-            title="Personalized roadmap"
-            description="Follow a three-month plan and track your overall preparation progress."
-          />
+        <Reveal delay={0.06} className="mt-6">
           <Roadmap analysis={gapResult} missingSkills={gapResult?.missing} />
         </Reveal>
 
-        <Reveal delay={0.06} className="mt-8">
-          <SectionHeading
-            number="4"
-            icon={Bot}
-            title="AI mock interview"
-            description="Practice role-specific questions and track your interview score."
-          />
+        <Reveal delay={0.06} className="mt-6">
           <MockInterview onEvaluated={handleInterviewEvaluated} />
         </Reveal>
       </main>
 
-      <footer className="border-t border-white/10 px-4 py-6 text-center text-[11px] text-slate-500 sm:px-6">
-        <span className="inline-flex items-center gap-1.5">
-          <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
-          Placement Prep · Resume parsing, skill-gap analysis and AI interview
-          practice
-        </span>
+      <footer className="border-t border-app px-4 py-6 text-center text-xs text-muted sm:px-6">
+        Placement Prep · Resume parsing, skill-gap analysis and interview
+        practice
       </footer>
     </div>
   );

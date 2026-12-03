@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Mail, UserRound } from "lucide-react";
 import api, { getErrorMessage } from "../../api";
 import { Alert, Field, PasswordField, SubmitButton } from "./FormControls";
 
@@ -20,7 +19,6 @@ export default function RegisterForm({ onSuccess }) {
         password: form.password,
       });
 
-      window.alert("Registration Successful");
       onSuccess(form.email.trim());
     } catch (err) {
       setError(getErrorMessage(err, "Registration failed. Please try again."));
@@ -39,7 +37,6 @@ export default function RegisterForm({ onSuccess }) {
         type="text"
         autoComplete="name"
         placeholder="Ada Lovelace"
-        icon={UserRound}
         value={form.name}
         onChange={(event) => setForm({ ...form, name: event.target.value })}
         required
@@ -51,7 +48,6 @@ export default function RegisterForm({ onSuccess }) {
         type="email"
         autoComplete="email"
         placeholder="you@example.com"
-        icon={Mail}
         value={form.email}
         onChange={(event) => setForm({ ...form, email: event.target.value })}
         required

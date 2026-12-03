@@ -1,36 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import axios from "axios";
-import {
-  AlertCircle,
-  CheckCircle2,
-  Lightbulb,
-  Loader2,
-  MessageSquareText,
-  Mic,
-  RefreshCw,
-  Sparkles,
-  Square,
-  Timer,
-  TriangleAlert,
-  Volume2,
-} from "lucide-react";
 import { API_BASE_URL, getErrorMessage } from "../api";
-import { IconBadge, Skeleton } from "./ui";
-
-const WAVEFORM_HEIGHTS = [0.35, 0.7, 0.45, 0.95, 0.55, 0.8, 0.4, 0.75, 0.3];
-
-function scoreColor(score) {
-  if (score >= 75) return "text-emerald-300";
-  if (score >= 50) return "text-amber-300";
-  return "text-rose-300";
-}
-
-function ringColor(score) {
-  if (score >= 75) return "#34d399";
-  if (score >= 50) return "#fbbf24";
-  return "#fb7185";
-}
+import { Skeleton } from "./ui";
 
 function readStoredUser() {
   try {
@@ -396,150 +368,94 @@ export default function MockInterview({ onEvaluated }) {
     : 0;
 
   return (
-    <section className="glass-card relative overflow-hidden rounded-[1.75rem] p-5 sm:p-6">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-20 -top-24 h-52 w-52 rounded-full bg-cyan-500/10 blur-3xl"
-      />
-
-      <header className="relative flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <IconBadge icon={Mic} />
-          <div>
-            <h2 className="text-base font-semibold text-white">
-              AI mock interview
-            </h2>
-            <p className="mt-0.5 text-sm text-slate-400">
-              Answer by voice or text, then get a score, feedback, and topics to
-              review.
-            </p>
-          </div>
+    <section className="panel p-5 sm:p-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="caption">Step 4</p>
+          <h2 className="h2 mt-1">Mock interview</h2>
+          <p className="mt-1 small-text">
+            Answer by voice or text, then get a score, feedback, and topics to
+            review.
+          </p>
         </div>
-
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.14em] ${
-            speechSupported
-              ? "border-emerald-400/15 bg-emerald-500/10 text-emerald-200"
-              : "border-amber-400/15 bg-amber-500/10 text-amber-200"
-          }`}
-        >
-          <Volume2 className="h-3 w-3" />
-          {speechSupported ? "Voice ready" : "Voice unavailable"}
-        </span>
+        <p className="small-text">
+          {speechSupported ? "Voice input ready" : "Voice input unavailable"}
+        </p>
       </header>
 
-      <form onSubmit={handleSubmit} className="relative mt-5">
-        <div className="glass-inset rounded-2xl p-4">
-          <div className="flex items-center justify-between gap-2">
-            <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
-              <MessageSquareText className="h-3 w-3" />
-              Question
-            </p>
-            <div className="flex flex-wrap items-center justify-end gap-1.5">
-              {question?.role && (
-                <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                  {question.role}
-                </span>
-              )}
-              {question?.type && (
-                <span className="rounded-full border border-cyan-400/15 bg-cyan-500/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-cyan-200">
-                  {question.type}
-                </span>
-              )}
+      <form onSubmit={handleSubmit} className="mt-5">
+        <div className="panel-2 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="caption">Question</p>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 small-text">
+              {question?.role && <span>{question.role}</span>}
+              {question?.type && <span>{question.type}</span>}
             </div>
           </div>
 
           {questionLoading ? (
             <QuestionSkeleton />
           ) : question ? (
-            <p className="mt-2 text-sm font-medium leading-relaxed text-slate-200">
-              {question.question}
-            </p>
+            <p className="mt-2 body-text font-medium">{question.question}</p>
           ) : (
-            <p className="mt-2 text-sm text-rose-300">
+            <p className="mt-2 text-sm text-danger">
               No question loaded. Use “Next question” to try again.
             </p>
           )}
         </div>
 
-        <div
-          className={`glass-inset mt-4 rounded-2xl p-4 transition-colors ${
-            isRecording ? "border-rose-400/30 bg-rose-500/[0.06]" : ""
-          }`}
-        >
+        <div className="panel-2 mt-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <motion.button
+              <button
                 type="button"
                 onClick={toggleVoiceInput}
                 disabled={!canUseVoice}
-                whileHover={canUseVoice ? { y: -1 } : undefined}
-                whileTap={canUseVoice ? { scale: 0.97 } : undefined}
-                className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-not-allowed disabled:opacity-50 ${
-                  isRecording
-                    ? "bg-gradient-to-r from-rose-500 to-red-600 shadow-rose-950/40 hover:brightness-110 focus-visible:ring-rose-400"
-                    : "bg-gradient-to-r from-indigo-500 to-cyan-500 shadow-indigo-950/40 hover:brightness-110 focus-visible:ring-indigo-400"
-                }`}
+                className={`btn ${isRecording ? "btn-danger" : "btn-primary"}`}
               >
-                {isRecording ? (
-                  <Square className="h-4 w-4 fill-current" />
-                ) : (
-                  <Mic className="h-4 w-4" />
-                )}
                 {isRecording ? "Stop recording" : "Start recording"}
-              </motion.button>
+              </button>
 
-              <div className="flex items-center gap-2">
-                {isRecording ? (
-                  <ListeningDot />
-                ) : (
-                  <span className="h-2.5 w-2.5 rounded-full bg-slate-600" />
-                )}
-                <span
-                  className={`font-mono text-lg font-semibold tabular-nums ${
-                    isRecording ? "text-rose-300" : "text-slate-200"
-                  }`}
-                >
+              <div className="flex items-baseline gap-2">
+                <span className="tabular text-lg font-semibold">
                   {formatDuration(elapsedSeconds)}
                 </span>
-                <span className="text-xs text-slate-500">
+                <span className="small-text">
                   {isRecording ? "Listening..." : "Voice timer"}
                 </span>
               </div>
             </div>
 
-            <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
-              <Timer className="h-3 w-3" />
+            <span className="small-text">
               {speechSupported
                 ? "Speech-to-text ready"
                 : "Try Chrome, Edge, or Safari"}
             </span>
           </div>
 
-          <AnimatePresence>
+          <AnimatePresence initial={false}>
             {isRecording && (
               <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.25 }}
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2 }}
                 className="overflow-hidden"
               >
-                <ListeningWaveform />
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-2 small-text">
                   Speak naturally. Your words appear in the answer box below.
                 </p>
               </motion.div>
             )}
           </AnimatePresence>
 
-          <AnimatePresence>
+          <AnimatePresence initial={false}>
             {interimTranscript && (
               <motion.p
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
-                className="mt-3 rounded-lg border border-cyan-400/15 bg-cyan-500/10 px-3 py-2 text-xs italic text-cyan-200"
+                className="accent-rule mt-3 text-sm italic text-muted"
               >
                 “{interimTranscript}”
               </motion.p>
@@ -547,18 +463,13 @@ export default function MockInterview({ onEvaluated }) {
           </AnimatePresence>
 
           {voiceError && (
-            <p
-              role="alert"
-              className="mt-3 flex items-start gap-2 rounded-lg border border-rose-400/20 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
-            >
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <p role="alert" className="mt-3 text-sm text-danger">
               {voiceError}
             </p>
           )}
 
           {!speechSupported && (
-            <p className="mt-3 flex items-start gap-1.5 text-xs leading-5 text-slate-500">
-              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <p className="mt-3 small-text">
               Voice input uses the Web Speech API. You can still type your answer
               below.
             </p>
@@ -566,14 +477,10 @@ export default function MockInterview({ onEvaluated }) {
         </div>
 
         <div className="mt-4 flex items-center justify-between gap-2">
-          <label
-            htmlFor="interview-answer"
-            className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400"
-          >
-            <MessageSquareText className="h-3 w-3" />
+          <label htmlFor="interview-answer" className="label">
             Your answer
           </label>
-          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-subtle">
             {isRecording ? "Voice transcript" : "Text or voice"}
           </span>
         </div>
@@ -589,9 +496,9 @@ export default function MockInterview({ onEvaluated }) {
               ? "Listening... speak your answer."
               : "Use STAR: situation, task, action, result. Include numbers where you can."
           }
-          className="premium-input mt-1.5 resize-y py-3"
+          className="input"
         />
-        <div className="mt-1 flex justify-between text-xs text-slate-500">
+        <div className="mt-1 flex justify-between gap-3 small-text">
           <span>
             {isRecording
               ? "Recording in progress — stop to edit your answer."
@@ -601,11 +508,7 @@ export default function MockInterview({ onEvaluated }) {
         </div>
 
         {error && (
-          <p
-            role="alert"
-            className="mt-2 flex items-start gap-2 rounded-lg border border-rose-400/20 bg-rose-500/10 px-3 py-2 text-sm text-rose-200"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p role="alert" className="mt-2 text-sm text-danger">
             {error}
           </p>
         )}
@@ -614,13 +517,8 @@ export default function MockInterview({ onEvaluated }) {
           <button
             type="submit"
             disabled={loading || questionLoading || !question || isRecording}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-indigo-500 to-fuchsia-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-950/40 transition hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn btn-primary flex-1"
           >
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="h-4 w-4" />
-            )}
             {loading ? "Evaluating..." : "Get feedback"}
           </button>
 
@@ -628,13 +526,8 @@ export default function MockInterview({ onEvaluated }) {
             type="button"
             onClick={() => fetchQuestion(question?.id)}
             disabled={questionLoading || loading}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-semibold text-slate-300 transition hover:border-cyan-400/30 hover:bg-cyan-500/10 hover:text-cyan-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/50 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn btn-secondary flex-1"
           >
-            {questionLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
-            )}
             {questionLoading ? "Loading question..." : "Next question"}
           </button>
         </div>
@@ -644,101 +537,45 @@ export default function MockInterview({ onEvaluated }) {
         {feedback && (
           <motion.div
             key={`${question?.id || "question"}-${feedbackScore}-${feedback.mock ? "mock" : "live"}`}
-            initial={{ opacity: 0, y: 18, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -12, scale: 0.98 }}
-            transition={{ type: "spring", stiffness: 260, damping: 26 }}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             role="status"
             aria-live="polite"
-            className="relative mt-5 grid gap-5 overflow-hidden rounded-2xl border border-indigo-400/15 bg-gradient-to-br from-indigo-600/15 via-slate-900/70 to-slate-950 p-4 sm:grid-cols-[8rem_1fr]"
+            className="panel-2 mt-5 p-4"
           >
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -right-12 -top-12 h-32 w-32 rounded-full bg-indigo-500/10 blur-2xl"
-            />
-
-            <div className="relative flex flex-col items-center justify-center">
-              <motion.div
-                initial={{ scale: 0.6, opacity: 0, rotate: -8 }}
-                animate={{ scale: 1, opacity: 1, rotate: 0 }}
-                transition={{
-                  type: "spring",
-                  stiffness: 220,
-                  damping: 18,
-                  delay: 0.08,
-                }}
-                className="relative h-28 w-28"
-              >
-                <svg viewBox="0 0 36 36" className="h-28 w-28 -rotate-90">
-                  <circle
-                    cx="18"
-                    cy="18"
-                    r="15.9"
-                    fill="none"
-                    stroke="rgba(255,255,255,0.1)"
-                    strokeWidth="3"
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-app pb-4">
+              <div>
+                <p className="caption">Score</p>
+                <p className="mt-1 text-4xl font-semibold">
+                  {feedbackScore}
+                  <span className="small-text"> / 100</span>
+                </p>
+              </div>
+              <div className="flex-1 sm:min-w-[12rem]">
+                <div className="progress-track">
+                  <motion.div
+                    className="progress-fill"
+                    initial={{ width: 0 }}
+                    animate={{ width: `${feedbackScore}%` }}
+                    transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
                   />
-                  <circle
-                    cx="18"
-                    cy="18"
-                    r="15.9"
-                    fill="none"
-                    stroke={ringColor(feedbackScore)}
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    strokeDasharray={`${feedbackScore} 100`}
-                  />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className={`text-2xl font-bold ${scoreColor(feedbackScore)}`}>
-                    {feedbackScore}
-                  </span>
-                  <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-                    / 100
-                  </span>
                 </div>
-              </motion.div>
-
-              {feedback.mock && (
-                <motion.span
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.3 }}
-                  className="mt-2 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400"
-                >
-                  Mock feedback
-                </motion.span>
-              )}
+                {feedback.mock && (
+                  <p className="mt-2 small-text">Mock feedback</p>
+                )}
+              </div>
             </div>
 
-            <motion.div
-              initial="hidden"
-              animate="show"
-              variants={{
-                hidden: {},
-                show: { transition: { staggerChildren: 0.08, delayChildren: 0.15 } },
-              }}
-              className="relative space-y-4"
-            >
-              <FeedbackList
-                title="Strengths"
-                items={feedback.strengths}
-                tone="emerald"
-                icon={CheckCircle2}
-              />
-              <FeedbackList
-                title="Improvements"
-                items={feedback.improvements}
-                tone="amber"
-                icon={TriangleAlert}
-              />
+            <div className="mt-4 space-y-4">
+              <FeedbackList title="Strengths" items={feedback.strengths} />
+              <FeedbackList title="Improvements" items={feedback.improvements} />
               <FeedbackList
                 title="Recommended topics"
                 items={feedback.recommendedTopics}
-                tone="blue"
-                icon={Lightbulb}
               />
-            </motion.div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -756,87 +593,21 @@ function QuestionSkeleton() {
   );
 }
 
-function ListeningDot() {
-  return (
-    <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
-      <motion.span
-        className="absolute inline-flex h-full w-full rounded-full bg-rose-400"
-        animate={{ scale: [1, 2.2], opacity: [0.65, 0] }}
-        transition={{ duration: 1.2, repeat: Infinity, ease: "easeOut" }}
-      />
-      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500" />
-    </span>
-  );
-}
-
-function ListeningWaveform() {
-  return (
-    <div className="mt-3 flex h-12 items-center gap-1.5" aria-hidden="true">
-      {WAVEFORM_HEIGHTS.map((height, index) => (
-        <motion.span
-          key={index}
-          className="w-1.5 rounded-full bg-rose-400/90"
-          style={{ height: 28, transformOrigin: "center" }}
-          animate={{ scaleY: [0.35, height, 0.55, 0.9, 0.35] }}
-          transition={{
-            duration: 1.05 + index * 0.07,
-            repeat: Infinity,
-            ease: "easeInOut",
-            delay: index * 0.04,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-function FeedbackList({ title, items = [], tone, icon: Icon }) {
-  const styles =
-    tone === "emerald"
-      ? { dot: "bg-emerald-400", text: "text-emerald-300" }
-      : tone === "blue"
-        ? { dot: "bg-cyan-400", text: "text-cyan-300" }
-        : { dot: "bg-amber-400", text: "text-amber-300" };
+function FeedbackList({ title, items = [] }) {
   const list = Array.isArray(items) ? items : [];
 
   if (!list.length) return null;
 
   return (
-    <motion.div
-      variants={{
-        hidden: { opacity: 0, y: 8 },
-        show: { opacity: 1, y: 0 },
-      }}
-    >
-      <p
-        className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] ${styles.text}`}
-      >
-        {Icon && <Icon className="h-3.5 w-3.5" />}
-        {title}
-      </p>
-      <motion.ul
-        initial="hidden"
-        animate="show"
-        variants={{
-          hidden: {},
-          show: { transition: { staggerChildren: 0.05 } },
-        }}
-        className="mt-2 space-y-1.5"
-      >
+    <div>
+      <p className="caption">{title}</p>
+      <ul className="list-dash mt-2 space-y-1.5">
         {list.map((item, index) => (
-          <motion.li
-            key={`${title}-${index}`}
-            variants={{
-              hidden: { opacity: 0, x: -6 },
-              show: { opacity: 1, x: 0 },
-            }}
-            className="flex gap-2 text-sm leading-5 text-slate-300"
-          >
-            <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${styles.dot}`} />
-            <span>{item}</span>
-          </motion.li>
+          <li key={`${title}-${index}`} className="text-sm leading-6">
+            {item}
+          </li>
         ))}
-      </motion.ul>
-    </motion.div>
+      </ul>
+    </div>
   );
 }

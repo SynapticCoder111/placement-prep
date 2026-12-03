@@ -1,18 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import axios from "axios";
-import {
-  AlertCircle,
-  BrainCircuit,
-  CalendarDays,
-  CheckCircle2,
-  Map as MapIcon,
-  RotateCcw,
-  Sparkles,
-  Target,
-} from "lucide-react";
 import { API_BASE_URL, getErrorMessage } from "../api";
-import { IconBadge, Skeleton } from "./ui";
+import { Skeleton } from "./ui";
 
 const PROGRESS_KEY = "roadmapProgress";
 const EASE = [0.22, 1, 0.36, 1];
@@ -259,25 +249,16 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
     totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0;
 
   return (
-    <section className="glass-card relative overflow-hidden rounded-[1.75rem] p-5 sm:p-6">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-20 -top-24 h-52 w-52 rounded-full bg-cyan-500/10 blur-3xl"
-      />
-
-      <header className="relative flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <IconBadge icon={MapIcon} />
-          <div>
-            <h2 className="text-base font-semibold text-white">
-              Personalized preparation roadmap
-            </h2>
-            <p className="mt-0.5 text-sm text-slate-400">
-              A three-month plan built from your highest-priority skill gaps.
-              Check items off as you complete them — progress is saved in this
-              browser.
-            </p>
-          </div>
+    <section className="panel p-5 sm:p-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="caption">Step 3</p>
+          <h2 className="h2 mt-1">Personalized preparation roadmap</h2>
+          <p className="mt-1 small-text">
+            A three-month plan built from your highest-priority skill gaps.
+            Check items off as you complete them — progress is saved in this
+            browser.
+          </p>
         </div>
 
         {data && totalSteps > 0 && (
@@ -285,9 +266,8 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
             type="button"
             onClick={resetProgress}
             disabled={completedSteps === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-amber-400/30 hover:bg-amber-500/10 hover:text-amber-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="btn btn-secondary btn-sm"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
             Reset progress
           </button>
         )}
@@ -296,91 +276,60 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
       {loading && <RoadmapSkeleton />}
 
       {!loading && notice && (
-        <p className="mt-5 flex items-start gap-2 rounded-xl border border-indigo-400/15 bg-indigo-500/10 px-4 py-3 text-sm text-indigo-200">
-          <Target className="mt-0.5 h-4 w-4 shrink-0" />
-          {notice}
-        </p>
+        <p className="accent-rule mt-5 body-text">{notice}</p>
       )}
 
       {!loading && error && (
-        <p
-          role="alert"
-          className="mt-5 flex items-start gap-2 rounded-xl border border-rose-400/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-200"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+        <p role="alert" className="mt-5 text-sm text-danger">
           {error}
         </p>
       )}
 
       {!loading && !notice && !error && data && (
         <>
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 font-bold uppercase tracking-[0.14em] text-slate-400">
-              {sourceLabel(data.source)}
-            </span>
-            <span className="font-semibold text-slate-200">
-              {data.targetRole || "Your target role"}
-            </span>
-            {data.analysis?.source === "ai" && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/20 bg-violet-500/10 px-2.5 py-1 font-bold uppercase tracking-[0.14em] text-violet-200">
-                <BrainCircuit className="h-3 w-3" />
-                AI plan
-              </span>
-            )}
+          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 small-text">
+            <span>{sourceLabel(data.source)}</span>
+            <span>{data.targetRole || "Your target role"}</span>
+            {data.analysis?.source === "ai" && <span>AI plan</span>}
           </div>
 
           {data.analysis?.summary && (
-            <p className="mt-3 rounded-xl border border-indigo-400/15 bg-indigo-500/[0.08] px-4 py-3 text-sm leading-6 text-indigo-100">
-              {data.analysis.summary}
-            </p>
+            <p className="accent-rule mt-4 body-text">{data.analysis.summary}</p>
           )}
 
           {missing.length > 0 && (
-            <div className="mt-4">
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
-                Skill gaps driving this plan
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
+            <div className="mt-5 border-t border-app pt-4">
+              <p className="caption">Skill gaps driving this plan</p>
+              <ul className="list-dash mt-2 space-y-1.5">
                 {missing.map((item) => (
-                  <span
-                    key={item.skill}
-                    title={item.reason || undefined}
-                    className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
-                      item.severity === "High"
-                        ? "border-rose-400/20 bg-rose-500/10 text-rose-200"
-                        : "border-amber-400/20 bg-amber-500/10 text-amber-200"
-                    }`}
-                  >
-                    {item.skill}
-                  </span>
+                  <li key={item.skill} className="text-sm leading-6">
+                    <span className="font-semibold">{item.skill}</span>
+                    <span className="text-muted"> · {item.severity} priority</span>
+                    {item.reason && (
+                      <span className="text-muted"> — {item.reason}</span>
+                    )}
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
           )}
 
           {totalSteps > 0 && (
-            <div className="relative mt-5 overflow-hidden rounded-2xl border border-indigo-400/15 bg-gradient-to-br from-indigo-600/20 via-slate-900/70 to-slate-950 p-4">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-10 -top-14 h-36 w-36 rounded-full bg-cyan-400/10 blur-2xl"
-              />
-              <div className="relative flex flex-wrap items-end justify-between gap-2">
+            <div className="panel-2 mt-5 p-4">
+              <div className="flex flex-wrap items-end justify-between gap-2">
                 <div>
-                  <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-200">
-                    <Sparkles className="h-3 w-3" />
-                    Overall Preparation Progress
-                  </p>
-                  <p className="mt-1 text-3xl font-bold tracking-tight text-white">
+                  <p className="caption">Overall preparation progress</p>
+                  <p className="mt-1 text-3xl font-semibold tracking-tight">
                     {progress}%
                   </p>
                 </div>
-                <p className="text-xs font-medium text-slate-400">
+                <p className="small-text">
                   {completedSteps} of {totalSteps} tasks complete
                 </p>
               </div>
-              <div className="relative mt-3 h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+              <div className="progress-track mt-3">
                 <motion.div
-                  className="h-full rounded-full bg-gradient-to-r from-indigo-400 via-violet-400 to-cyan-400"
+                  className="progress-fill"
                   initial={{ width: 0 }}
                   animate={{ width: `${progress}%` }}
                   transition={{ duration: 0.8, ease: EASE }}
@@ -390,129 +339,96 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
           )}
 
           {totalSteps === 0 ? (
-            <div className="mt-5 flex items-start gap-3 rounded-xl border border-emerald-400/20 bg-emerald-500/10 p-4">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-300" />
-              <div>
-                <p className="text-sm font-semibold text-emerald-200">
-                  No skill gaps found
-                </p>
-                <p className="mt-1 text-sm leading-6 text-emerald-100/70">
-                  You already match every requirement for{" "}
-                  {data.targetRole || "this target"}. Keep building projects and
-                  revisit this roadmap when you change roles.
-                </p>
-              </div>
+            <div className="panel-2 mt-5 p-4">
+              <p className="h3">No skill gaps found</p>
+              <p className="mt-1 body-text text-muted">
+                You already match every requirement for{" "}
+                {data.targetRole || "this target"}. Keep building projects and
+                revisit this roadmap when you change roles.
+              </p>
             </div>
           ) : (
-            <div className="relative mt-6">
-              <div
-                aria-hidden="true"
-                className="absolute bottom-5 left-4 top-5 w-px -translate-x-1/2 bg-gradient-to-b from-indigo-400/40 via-white/10 to-transparent"
-              />
+            <ol className="mt-5 space-y-4">
+              {MONTHS.map((month, index) => {
+                const items = roadmap[month.key];
+                const done = items.filter((step) =>
+                  checked[progressKey(month.key, step)]
+                ).length;
+                const complete = items.length > 0 && done === items.length;
 
-              <ol className="space-y-5">
-                {MONTHS.map((month, index) => {
-                  const items = roadmap[month.key];
-                  const done = items.filter((step) =>
-                    checked[progressKey(month.key, step)]
-                  ).length;
-                  const complete = items.length > 0 && done === items.length;
-
-                  return (
-                    <motion.li
-                      key={month.key}
-                      initial={{ opacity: 0, y: 18 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.45, delay: index * 0.08, ease: EASE }}
-                      className="relative pl-12"
-                    >
-                      <span
-                        className={`absolute left-0 top-1 flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ring-4 ring-slate-950 ${
-                          complete
-                            ? "bg-emerald-500 text-white"
-                            : items.length > 0
-                              ? "bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-white shadow-lg shadow-indigo-950/40"
-                              : "border border-white/10 bg-white/[0.04] text-slate-500"
-                        }`}
-                      >
-                        {complete ? (
-                          <CheckCircle2 className="h-4 w-4" />
-                        ) : (
-                          index + 1
-                        )}
-                      </span>
-
-                      <div
-                        className={`rounded-2xl border p-4 backdrop-blur-xl transition-colors ${
-                          complete
-                            ? "border-emerald-400/20 bg-emerald-500/[0.05]"
-                            : "border-white/[0.08] bg-white/[0.03]"
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.16em] text-indigo-300">
-                              <CalendarDays className="h-3 w-3" />
-                              {month.label}
-                            </p>
-                            <h3 className="mt-1 text-sm font-semibold text-white">
-                              {month.title}
-                            </h3>
-                            <p className="mt-0.5 text-xs leading-5 text-slate-500">
-                              {month.hint}
-                            </p>
-                          </div>
-                          <span
-                            className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
-                              complete
-                                ? "border-emerald-400/20 bg-emerald-500/10 text-emerald-200"
-                                : "border-indigo-400/15 bg-indigo-500/10 text-indigo-200"
-                            }`}
-                          >
-                            {done}/{items.length}
-                          </span>
+                return (
+                  <motion.li
+                    key={month.key}
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: 0.35,
+                      delay: index * 0.06,
+                      ease: EASE,
+                    }}
+                    className="panel-2 p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <span
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center border text-xs font-semibold ${
+                            complete
+                              ? "border-[var(--accent)] text-accent"
+                              : "border-app text-muted"
+                          }`}
+                        >
+                          {index + 1}
+                        </span>
+                        <div>
+                          <p className="caption">{month.label}</p>
+                          <h3 className="h3 mt-1">{month.title}</h3>
+                          <p className="mt-1 small-text">{month.hint}</p>
                         </div>
-
-                        {items.length > 0 ? (
-                          <ul className="mt-3 space-y-1.5">
-                            {items.map((step) => {
-                              const key = progressKey(month.key, step);
-                              const isDone = Boolean(checked[key]);
-
-                              return (
-                                <li key={key}>
-                                  <label className="flex cursor-pointer items-start gap-3 rounded-lg px-2 py-1.5 transition hover:bg-white/[0.04]">
-                                    <input
-                                      type="checkbox"
-                                      checked={isDone}
-                                      onChange={() => toggleStep(month.key, step)}
-                                      className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-white/20 bg-slate-950 accent-indigo-500"
-                                    />
-                                    <span
-                                      className={`text-sm leading-5 ${
-                                        isDone
-                                          ? "text-slate-600 line-through"
-                                          : "text-slate-300"
-                                      }`}
-                                    >
-                                      {step}
-                                    </span>
-                                  </label>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        ) : (
-                          <p className="mt-3 text-xs text-slate-500">
-                            No tasks scheduled for this month.
-                          </p>
-                        )}
                       </div>
-                    </motion.li>
-                  );
-                })}
-              </ol>
-            </div>
+                      <span className="small-text">
+                        {done}/{items.length}
+                        {complete ? " · complete" : ""}
+                      </span>
+                    </div>
+
+                    {items.length > 0 ? (
+                      <ul className="mt-3">
+                        {items.map((step) => {
+                          const key = progressKey(month.key, step);
+                          const isDone = Boolean(checked[key]);
+
+                          return (
+                            <li key={key}>
+                              <label className="flex cursor-pointer items-start gap-3 border-t border-app py-2">
+                                <input
+                                  type="checkbox"
+                                  checked={isDone}
+                                  onChange={() => toggleStep(month.key, step)}
+                                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer"
+                                />
+                                <span
+                                  className={`text-sm leading-6 ${
+                                    isDone
+                                      ? "text-muted line-through"
+                                      : "text-app"
+                                  }`}
+                                >
+                                  {step}
+                                </span>
+                              </label>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <p className="mt-3 small-text">
+                        No tasks scheduled for this month.
+                      </p>
+                    )}
+                  </motion.li>
+                );
+              })}
+            </ol>
           )}
         </>
       )}
@@ -523,7 +439,7 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
 function RoadmapSkeleton() {
   return (
     <div className="mt-5 space-y-4">
-      <div className="glass-inset rounded-2xl p-4">
+      <div className="panel-2 p-4">
         <div className="flex items-end justify-between gap-2">
           <div className="space-y-2">
             <Skeleton className="h-3 w-40" />
@@ -531,24 +447,21 @@ function RoadmapSkeleton() {
           </div>
           <Skeleton className="h-3 w-28" />
         </div>
-        <Skeleton className="mt-3 h-2.5 w-full rounded-full" />
+        <Skeleton className="mt-3 h-2 w-full" />
       </div>
 
       {[0, 1, 2].map((item) => (
-        <div key={item} className="flex gap-4">
-          <Skeleton className="mt-1 h-8 w-8 shrink-0 rounded-full" />
-          <div className="glass-inset flex-1 rounded-2xl p-4">
-            <div className="flex items-start justify-between gap-2">
-              <div className="space-y-2">
-                <Skeleton className="h-3 w-24" />
-                <Skeleton className="h-4 w-40" />
-              </div>
-              <Skeleton className="h-5 w-12 rounded-full" />
+        <div key={item} className="panel-2 p-4">
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-2">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-4 w-40" />
             </div>
-            <div className="mt-3 space-y-2">
-              <Skeleton className="h-5 w-full" />
-              <Skeleton className="h-5 w-4/5" />
-            </div>
+            <Skeleton className="h-5 w-12" />
+          </div>
+          <div className="mt-3 space-y-2">
+            <Skeleton className="h-5 w-full" />
+            <Skeleton className="h-5 w-4/5" />
           </div>
         </div>
       ))}

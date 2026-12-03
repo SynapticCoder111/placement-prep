@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { EASE } from "./constants/ui";
 import {
@@ -8,7 +8,7 @@ import {
   saveSession,
   saveStoredUser,
 } from "./lib/authStorage";
-import AmbientBackground from "./components/layout/AmbientBackground";
+import { applyTheme, getInitialTheme } from "./lib/theme";
 import AuthScreen from "./components/auth/AuthScreen";
 import Dashboard from "./components/dashboard/Dashboard";
 
@@ -17,6 +17,15 @@ export default function App() {
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
   const [user, setUser] = useState(readStoredUser);
   const [prefillEmail, setPrefillEmail] = useState("");
+  const [theme, setTheme] = useState(getInitialTheme);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  function toggleTheme() {
+    setTheme((current) => (current === "dark" ? "light" : "dark"));
+  }
 
   function handleLoginSuccess(nextToken, nextUser) {
     saveSession(nextToken, nextUser);
@@ -64,44 +73,44 @@ export default function App() {
   }
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-slate-950 text-slate-100">
-      <AmbientBackground />
-
-      <div className="relative z-10">
-        <AnimatePresence mode="wait">
-          {token ? (
-            <motion.div
-              key="dashboard"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.35, ease: "easeOut" }}
-            >
-              <Dashboard
-                user={user}
-                onLogout={handleLogout}
-                onSkillsUpdated={handleSkillsUpdated}
-              />
-            </motion.div>
-          ) : (
-            <motion.div
-              key="auth"
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.4, ease: EASE }}
-            >
-              <AuthScreen
-                mode={mode}
-                onModeChange={setMode}
-                prefillEmail={prefillEmail}
-                onLoginSuccess={handleLoginSuccess}
-                onRegisterSuccess={handleRegisterSuccess}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+    <div className="min-h-screen bg-app text-app">
+      <AnimatePresence mode="wait">
+        {token ? (
+          <motion.div
+            key="dashboard"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25, ease: "easeOut" }}
+          >
+            <Dashboard
+              user={user}
+              onLogout={handleLogout}
+              onSkillsUpdated={handleSkillsUpdated}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+            />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="auth"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.3, ease: EASE }}
+          >
+            <AuthScreen
+              mode={mode}
+              onModeChange={setMode}
+              prefillEmail={prefillEmail}
+              onLoginSuccess={handleLoginSuccess}
+              onRegisterSuccess={handleRegisterSuccess}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

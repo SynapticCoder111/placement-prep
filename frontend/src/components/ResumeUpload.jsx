@@ -1,17 +1,8 @@
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import axios from "axios";
-import {
-  AlertCircle,
-  Briefcase,
-  CheckCircle2,
-  CloudUpload,
-  FileText,
-  Loader2,
-  Sparkles,
-} from "lucide-react";
 import { API_BASE_URL, getErrorMessage } from "../api";
-import { IconBadge, Skeleton } from "./ui";
+import { Skeleton } from "./ui";
 
 const MAX_SIZE = 5 * 1024 * 1024;
 const DEFAULT_TARGET_ROLE = "Frontend Developer";
@@ -120,9 +111,10 @@ export default function ResumeUpload({ onUploaded }) {
     const token = localStorage.getItem("token");
 
     if (!token) {
-      const message = "You are not logged in. Please log in again.";
-      setStatus({ type: "error", message });
-      window.alert(message);
+      setStatus({
+        type: "error",
+        message: "You are not logged in. Please log in again.",
+      });
       return;
     }
 
@@ -192,8 +184,6 @@ export default function ResumeUpload({ onUploaded }) {
       }
 
       if (Array.isArray(nextSkills)) onUploaded?.(nextSkills, data?.data || null);
-
-      window.alert(message);
     } catch (error) {
       const message =
         error?.response?.status === 401
@@ -201,7 +191,6 @@ export default function ResumeUpload({ onUploaded }) {
           : getErrorMessage(error, "Could not upload the resume.");
 
       setStatus({ type: "error", message });
-      window.alert(message);
     } finally {
       setLoading(false);
     }
@@ -210,31 +199,22 @@ export default function ResumeUpload({ onUploaded }) {
   const resultSkills = result?.resumeSkills ?? result?.skills ?? [];
 
   return (
-    <section className="glass-card relative overflow-hidden rounded-[1.75rem] p-5 sm:p-6">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-20 -top-24 h-52 w-52 rounded-full bg-indigo-500/10 blur-3xl"
-      />
-
-      <header className="relative flex items-start gap-3">
-        <IconBadge icon={FileText} />
-        <div>
-          <h2 className="text-base font-semibold text-white">Resume upload</h2>
-          <p className="mt-0.5 text-sm text-slate-400">
-            Pick any career. Preset roles use curated skills, while custom roles
-            get an AI-generated profile.
-          </p>
-        </div>
+    <section className="panel p-5 sm:p-6">
+      <header>
+        <p className="caption">Step 1</p>
+        <h2 className="h2 mt-1">Resume upload & role selection</h2>
+        <p className="mt-1 small-text">
+          Upload a text-based PDF and choose the role you are targeting. Preset
+          roles use curated skills; custom roles are generated for you.
+        </p>
       </header>
 
-      <div className="relative mt-5">
+      <div className="mt-5">
         <label
           onDragOver={(event) => event.preventDefault()}
           onDrop={handleDrop}
-          className={`group flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-8 text-center transition ${
-            file
-              ? "border-indigo-400/40 bg-indigo-500/[0.07]"
-              : "border-white/15 bg-slate-950/30 hover:border-indigo-400/40 hover:bg-indigo-500/[0.05]"
+          className={`dropzone flex cursor-pointer flex-col items-center justify-center px-6 py-8 text-center ${
+            file ? "border-[var(--fg)]" : ""
           } ${loading ? "pointer-events-none opacity-60" : ""}`}
         >
           <input
@@ -246,130 +226,87 @@ export default function ResumeUpload({ onUploaded }) {
             onChange={(event) => acceptFile(event.target.files?.[0] || null)}
           />
 
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-gradient-to-br from-indigo-500/20 to-cyan-500/10 text-indigo-300 shadow-lg shadow-indigo-950/30 transition group-hover:scale-105">
-            {file ? (
-              <FileText className="h-5 w-5" strokeWidth={1.8} />
-            ) : (
-              <CloudUpload className="h-5 w-5" strokeWidth={1.8} />
-            )}
+          <span className="max-w-full truncate text-sm font-semibold">
+            {file ? file.name : "Choose a PDF"}
           </span>
-
-          <span className="mt-3 max-w-full truncate text-sm font-semibold text-slate-200">
-            {file ? file.name : "Click to choose a PDF"}
+          <span className="mt-1 small-text">
+            {file ? `${formatBytes(file.size)} · ready to upload` : "or drag and drop it here"}
           </span>
-          <span className="mt-1 text-xs text-slate-500">
-            {file ? formatBytes(file.size) : "or drag and drop it here"}
-          </span>
-
-          {file && (
-            <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/15 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-300">
-              <CheckCircle2 className="h-3 w-3" />
-              Ready to upload
-            </span>
-          )}
         </label>
       </div>
 
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {status && (
-          <motion.div
-            initial={{ opacity: 0, y: -6 }}
+          <motion.p
+            initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
+            exit={{ opacity: 0, y: -4 }}
             role={status.type === "error" ? "alert" : "status"}
-            className={`mt-4 flex items-start gap-2 rounded-xl border px-3.5 py-3 text-sm ${
-              status.type === "success"
-                ? "border-emerald-400/20 bg-emerald-500/10 text-emerald-200"
-                : "border-rose-400/20 bg-rose-500/10 text-rose-200"
+            className={`mt-4 text-sm ${
+              status.type === "success" ? "text-success" : "text-danger"
             }`}
           >
-            {status.type === "success" ? (
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-            ) : (
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            )}
             {status.message}
-          </motion.div>
+          </motion.p>
         )}
       </AnimatePresence>
 
       {loading && <UploadSkeleton />}
 
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {!loading && result && (
           <motion.div
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-            className="glass-inset relative mt-4 rounded-xl p-4"
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            className="panel-2 mt-4 p-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-              <span className="inline-flex items-center gap-1.5 font-medium text-slate-300">
-                <Sparkles className="h-3.5 w-3.5 text-indigo-300" />
+            <div className="flex flex-wrap gap-x-4 gap-y-1 small-text">
+              <span>
                 {result.characters?.toLocaleString()} characters extracted
               </span>
-              <span className="rounded-full border border-indigo-400/15 bg-indigo-500/10 px-2 py-0.5 font-medium text-indigo-200">
-                {result.targetRole || resolvedTargetRole}
-              </span>
+              <span>{result.targetRole || resolvedTargetRole}</span>
               {result.targetRoleSkillsSource === "ai" && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/15 bg-violet-500/10 px-2 py-0.5 font-medium text-violet-200">
-                  <Sparkles className="h-3 w-3" />
-                  AI role skills
-                </span>
+                <span>AI-generated role skills</span>
               )}
-              {result.truncated && (
-                <span className="rounded-full border border-amber-400/15 bg-amber-500/10 px-2 py-0.5 font-medium text-amber-200">
-                  truncated
-                </span>
-              )}
+              {result.truncated && <span>Resume text truncated</span>}
             </div>
 
             {Array.isArray(resultSkills) && resultSkills.length > 0 ? (
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {resultSkills.map((skill) => (
-                  <span
-                    key={skill}
-                    className="rounded-full border border-indigo-400/15 bg-indigo-500/10 px-2.5 py-1 text-xs font-medium text-indigo-200"
-                  >
-                    {skill}
-                  </span>
-                ))}
-              </div>
+              <p className="mt-3 body-text">{resultSkills.join(" · ")}</p>
             ) : (
-              <p className="mt-3 text-xs text-slate-500">
+              <p className="mt-3 small-text">
                 No known skills detected. Try a more detailed resume.
               </p>
             )}
 
             {result.resumeSummary && (
-              <p className="mt-3 rounded-lg border border-white/10 bg-slate-950/40 px-3 py-2 text-xs leading-5 text-slate-300">
+              <p className="mt-3 border-t border-app pt-3 small-text">
                 {result.resumeSummary}
               </p>
             )}
 
             {Array.isArray(result.predictedRoles) &&
               result.predictedRoles.length > 0 && (
-                <div className="mt-3 border-t border-white/10 pt-3">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-                    Predicted role options
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <div className="mt-3 border-t border-app pt-3">
+                  <p className="caption">Predicted role options</p>
+                  <div className="mt-2">
                     {result.predictedRoles.map((item, idx) => (
                       <div
                         key={`${item.role}-${idx}`}
-                        className="rounded-lg border border-white/10 bg-slate-950/35 px-3 py-2"
+                        className="border-b border-app py-2 last:border-b-0 last:pb-0"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-white">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="text-sm font-semibold">
                             {item.role}
                           </span>
-                          <span className="rounded-full border border-emerald-400/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">
+                          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-subtle">
                             {item.fitLevel || "Moderate"}
                           </span>
                         </div>
                         {item.reason && (
-                          <p className="mt-1 text-[11px] leading-4 text-slate-400">
+                          <p className="mt-0.5 text-xs leading-5 text-muted">
                             {item.reason}
                           </p>
                         )}
@@ -382,12 +319,8 @@ export default function ResumeUpload({ onUploaded }) {
         )}
       </AnimatePresence>
 
-      <div className="relative mt-4">
-        <label
-          htmlFor="target-role"
-          className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400"
-        >
-          <Briefcase className="h-3 w-3 text-slate-500" />
+      <div className="mt-5">
+        <label htmlFor="target-role" className="label">
           Target role
         </label>
         <select
@@ -401,7 +334,7 @@ export default function ResumeUpload({ onUploaded }) {
             setResult(null);
           }}
           disabled={loading}
-          className="premium-input premium-select"
+          className="input"
         >
           {ROLE_OPTIONS.map((role) => (
             <option key={role} value={role}>
@@ -409,52 +342,45 @@ export default function ResumeUpload({ onUploaded }) {
             </option>
           ))}
           <option value={CUSTOM_ROLE_OPTION}>
-            Other (Type your custom role)
+            Other (type your custom role)
           </option>
         </select>
 
         <AnimatePresence initial={false}>
           {roleSelection === CUSTOM_ROLE_OPTION && (
             <motion.div
-              initial={{ opacity: 0, y: -6 }}
+              initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
               className="mt-3"
             >
-              <label
-                htmlFor="custom-target-role"
-                className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400"
-              >
-                <Sparkles className="h-3 w-3 text-indigo-300" />
+              <label htmlFor="custom-target-role" className="label">
                 Custom role
               </label>
-              <div className="relative">
-                <Sparkles className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-300" />
-                <input
-                  id="custom-target-role"
-                  type="text"
-                  value={customRole}
-                  onChange={(event) => {
-                    setCustomRole(event.target.value);
-                    setStatus(null);
-                    setResult(null);
-                  }}
-                  maxLength={80}
-                  disabled={loading}
-                  placeholder="e.g. Biotech Engineer"
-                  autoComplete="off"
-                  className="premium-input has-icon"
-                />
-              </div>
-              <p className="mt-1 text-xs text-slate-500">
-                We'll ask AI to generate the top skills for this role.
+              <input
+                id="custom-target-role"
+                type="text"
+                value={customRole}
+                onChange={(event) => {
+                  setCustomRole(event.target.value);
+                  setStatus(null);
+                  setResult(null);
+                }}
+                maxLength={80}
+                disabled={loading}
+                placeholder="e.g. Biotech Engineer"
+                autoComplete="off"
+                className="input"
+              />
+              <p className="mt-1 small-text">
+                We will generate the top skills for this role.
               </p>
             </motion.div>
           )}
         </AnimatePresence>
 
-        <p className="mt-2 text-xs text-slate-500">
+        <p className="mt-2 small-text">
           Your resume is compared against the skills expected for this role.
         </p>
       </div>
@@ -463,13 +389,8 @@ export default function ResumeUpload({ onUploaded }) {
         type="button"
         onClick={handleUpload}
         disabled={!file || loading || !resolvedTargetRole}
-        className="relative mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-indigo-500 to-cyan-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-950/40 transition hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 disabled:shadow-none"
+        className="btn btn-primary mt-4 w-full"
       >
-        {loading ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <CloudUpload className="h-4 w-4" />
-        )}
         {loading ? "Parsing resume..." : "Upload resume"}
       </button>
     </section>
@@ -478,16 +399,16 @@ export default function ResumeUpload({ onUploaded }) {
 
 function UploadSkeleton() {
   return (
-    <div className="glass-inset mt-4 rounded-xl p-4">
+    <div className="panel-2 mt-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Skeleton className="h-4 w-40" />
-        <Skeleton className="h-5 w-24 rounded-full" />
+        <Skeleton className="h-5 w-24" />
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Skeleton className="h-6 w-16 rounded-full" />
-        <Skeleton className="h-6 w-20 rounded-full" />
-        <Skeleton className="h-6 w-14 rounded-full" />
-        <Skeleton className="h-6 w-24 rounded-full" />
+        <Skeleton className="h-6 w-16" />
+        <Skeleton className="h-6 w-20" />
+        <Skeleton className="h-6 w-14" />
+        <Skeleton className="h-6 w-24" />
       </div>
     </div>
   );

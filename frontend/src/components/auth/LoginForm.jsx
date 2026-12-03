@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Mail } from "lucide-react";
 import api, { getErrorMessage } from "../../api";
 import { Alert, Field, PasswordField, SubmitButton } from "./FormControls";
 
@@ -23,7 +22,6 @@ export default function LoginForm({ initialEmail = "", onSuccess }) {
         throw new Error("The server did not return a token.");
       }
 
-      window.alert("Login Successful");
       onSuccess(data.token, data.data ?? null);
     } catch (err) {
       setError(getErrorMessage(err, "Login failed. Please try again."));
@@ -42,7 +40,6 @@ export default function LoginForm({ initialEmail = "", onSuccess }) {
         type="email"
         autoComplete="email"
         placeholder="you@example.com"
-        icon={Mail}
         value={form.email}
         onChange={(event) => setForm({ ...form, email: event.target.value })}
         required
