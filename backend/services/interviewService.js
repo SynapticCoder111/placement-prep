@@ -17,12 +17,16 @@ const {
 const MAX_STORED_SCORES = 20;
 
 function resolveRole(requestedRole, storedRole) {
+  // The role requested for this interview must win over the stored profile.
+  // Newer preset roles (for example Data Scientist) are intentionally not in
+  // ROLE_ALIASES, so checking the stored role first would silently replace
+  // them with the previous saved role.
   return (
     normalizeTargetRole(requestedRole) ||
-    normalizeTargetRole(storedRole) ||
     detectRole(requestedRole) ||
-    detectRole(storedRole) ||
     resolveTargetRole(requestedRole) ||
+    normalizeTargetRole(storedRole) ||
+    detectRole(storedRole) ||
     resolveTargetRole(storedRole) ||
     DEFAULT_ROLE
   );

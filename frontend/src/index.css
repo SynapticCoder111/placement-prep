@@ -12,11 +12,12 @@
   --surface: #ffffff;
   --surface-2: #e8e8e8;
   --border: #d0d0d0;
-  --accent: #84cc16;
-  --accent-hover: #a3e635;
-  --accent-fg: #0a0a0a;
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-fg: #ffffff;
+  --chart-neutral: #94a3b8;
   --danger: #b91c1c;
-  --success: #3f6212;
+  --success: #15803d;
   --warning: #a16207;
   --radius: 2px;
   color-scheme: light;
@@ -30,11 +31,12 @@ html.dark {
   --surface: #000000;
   --surface-2: #0a0a0a;
   --border: #2b2b2b;
-  --accent: #a3e635;
-  --accent-hover: #bef264;
+  --accent: #60a5fa;
+  --accent-hover: #93c5fd;
   --accent-fg: #000000;
+  --chart-neutral: #64748b;
   --danger: #f87171;
-  --success: #a3e635;
+  --success: #4ade80;
   --warning: #facc15;
   color-scheme: dark;
 }
@@ -82,15 +84,10 @@ h1,
 h2,
 h3,
 h4 {
-  margin: 0;
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.15;
   color: var(--fg);
-}
-
-p {
-  margin: 0;
 }
 
 button,

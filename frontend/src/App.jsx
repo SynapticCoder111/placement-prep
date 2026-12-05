@@ -9,6 +9,7 @@ import {
   saveStoredUser,
 } from "./lib/authStorage";
 import { applyTheme, getInitialTheme } from "./lib/theme";
+import { clearStoredAnalysis } from "./lib/analysisStorage";
 import AuthScreen from "./components/auth/AuthScreen";
 import Dashboard from "./components/dashboard/Dashboard";
 
@@ -40,6 +41,7 @@ export default function App() {
 
   function handleLogout() {
     clearSession();
+    clearStoredAnalysis();
     setToken(null);
     setUser(null);
     setPrefillEmail("");
@@ -72,6 +74,20 @@ export default function App() {
     });
   }
 
+  function handleTargetRoleUpdated(targetRole) {
+    const nextRole = typeof targetRole === "string" ? targetRole.trim() : "";
+
+    if (!nextRole) return;
+
+    setUser((previous) => {
+      if (!previous || previous.targetRole === nextRole) return previous;
+
+      const next = { ...previous, targetRole: nextRole };
+      saveStoredUser(next);
+      return next;
+    });
+  }
+
   return (
     <div className="min-h-screen bg-app text-app">
       <AnimatePresence mode="wait">
@@ -87,6 +103,7 @@ export default function App() {
               user={user}
               onLogout={handleLogout}
               onSkillsUpdated={handleSkillsUpdated}
+              onTargetRoleUpdated={handleTargetRoleUpdated}
               theme={theme}
               onToggleTheme={toggleTheme}
             />

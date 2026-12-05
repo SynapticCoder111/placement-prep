@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import axios from "axios";
 import { API_BASE_URL, getErrorMessage } from "../api";
 import { Skeleton } from "./ui";
+import InterviewScoreChart from "./dashboard/DashboardCharts";
 
 function readStoredUser() {
   try {
@@ -43,7 +44,11 @@ function speechErrorMessage(code) {
   return messages[code] || "Voice input stopped unexpectedly. Please try again.";
 }
 
-export default function MockInterview({ onEvaluated }) {
+export default function MockInterview({
+  onEvaluated,
+  stats = {},
+  role: targetRole = "",
+}) {
   const [question, setQuestion] = useState(null);
   const [questionLoading, setQuestionLoading] = useState(true);
   const [answer, setAnswer] = useState("");
@@ -119,9 +124,10 @@ export default function MockInterview({ onEvaluated }) {
       }
 
       const storedUser = readStoredUser();
+      const requestedRole = targetRole || storedUser?.targetRole || "";
       const params = new URLSearchParams();
 
-      if (storedUser?.targetRole) params.set("role", storedUser.targetRole);
+      if (requestedRole) params.set("role", requestedRole);
       if (excludeId) params.set("excludeId", excludeId);
 
       const query = params.toString();
@@ -155,7 +161,7 @@ export default function MockInterview({ onEvaluated }) {
         setQuestionLoading(false);
       }
     },
-    [stopVoiceInput]
+    [stopVoiceInput, targetRole]
   );
 
   useEffect(() => {
@@ -333,7 +339,8 @@ export default function MockInterview({ onEvaluated }) {
     }
 
     const storedUser = readStoredUser();
-    const role = question.role || storedUser?.targetRole || "";
+    const interviewRole =
+      question.role || targetRole || storedUser?.targetRole || "";
 
     setLoading(true);
     setError("");
@@ -342,7 +349,7 @@ export default function MockInterview({ onEvaluated }) {
     try {
       const { data } = await axios.post(
         `${API_BASE_URL}/ai/evaluate`,
-        { question: question.question, answer: answer.trim(), role },
+        { question: question.question, answer: answer.trim(), role: interviewRole },
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
@@ -366,12 +373,19 @@ export default function MockInterview({ onEvaluated }) {
   const feedbackScore = feedback
     ? Math.min(100, Math.max(0, Math.round(Number(feedback.score) || 0)))
     : 0;
+  const interviewScores = Array.isArray(stats?.interviewScores)
+    ? stats.interviewScores
+    : [];
+  const interviewCount = Number(stats?.interviewCount) || 0;
+  const averageInterviewScore = Math.round(
+    Number(stats?.averageInterviewScore) || 0
+  );
 
   return (
     <section className="panel p-5 sm:p-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="caption">Step 4</p>
+          <p className="caption">Practice</p>
           <h2 className="h2 mt-1">Mock interview</h2>
           <p className="mt-1 small-text">
             Answer by voice or text, then get a score, feedback, and topics to
@@ -382,6 +396,29 @@ export default function MockInterview({ onEvaluated }) {
           {speechSupported ? "Voice input ready" : "Voice input unavailable"}
         </p>
       </header>
+
+      <div className="panel-2 mt-5 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="caption">Score history</p>
+            <p className="mt-1 small-text">
+              {interviewCount > 0
+                ? `${interviewCount} completed answer${interviewCount === 1 ? "" : "s"}`
+                : "No completed interviews yet"}
+            </p>
+          </div>
+          <div className="text-left sm:text-right">
+            <p className="caption">Average</p>
+            <p className="mt-1 text-2xl font-semibold">
+              {interviewCount > 0 ? averageInterviewScore : "—"}
+              {interviewCount > 0 && <span className="small-text"> / 100</span>}
+            </p>
+          </div>
+        </div>
+        <div className="mt-3">
+          <InterviewScoreChart scores={interviewScores} />
+        </div>
+      </div>
 
       <form onSubmit={handleSubmit} className="mt-5">
         <div className="panel-2 p-4">

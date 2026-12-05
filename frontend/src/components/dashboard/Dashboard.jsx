@@ -1,46 +1,48 @@
 import { useCallback, useEffect, useState } from "react";
 import api from "../../api";
 import { EMPTY_INTERVIEW_STATS } from "../../constants/ui";
-import ResumeUpload from "../ResumeUpload";
-import SkillGap from "../SkillGap";
+import {
+  getMatchPercentage,
+  getMatchedSkills,
+  getMissingSkillDetails,
+  getRequiredSkills,
+} from "../../lib/analysis";
+import { readStoredAnalysis, saveStoredAnalysis } from "../../lib/analysisStorage";
+import ResumeAnalysis from "../analysis/ResumeAnalysis";
 import Roadmap from "../Roadmap";
 import MockInterview from "../MockInterview";
-import { Reveal } from "../ui";
 import DashboardHeader from "./DashboardHeader";
 import WelcomePanel from "./WelcomePanel";
+
+const TABS = [
+  { id: "analysis", label: "Analysis" },
+  { id: "roadmap", label: "Roadmap" },
+  { id: "interview", label: "Interview" },
+];
 
 export default function Dashboard({
   user,
   onLogout,
   onSkillsUpdated,
+  onTargetRoleUpdated,
   theme,
   onToggleTheme,
 }) {
-  const [gapResult, setGapResult] = useState(null);
-  const [gapLoading, setGapLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState("analysis");
+  const [gapResult, setGapResult] = useState(readStoredAnalysis);
+  const [gapLoading, setGapLoading] = useState(false);
   const [interviewStats, setInterviewStats] = useState(EMPTY_INTERVIEW_STATS);
   const [interviewLoading, setInterviewLoading] = useState(true);
 
   const name = (user?.name || "").trim() || "there";
   const firstName = name.split(/\s+/)[0];
   const skills = Array.isArray(user?.skills) ? user.skills : [];
-  const targetRole =
-    user?.targetRole || gapResult?.targetRole || "No role selected";
-
-  const refreshGap = useCallback(async () => {
-    setGapLoading(true);
-
-    try {
-      const { data } = await api.post("/resume/analyze", {
-        jobDescription: "",
-      });
-      setGapResult(data?.data || null);
-    } catch (err) {
-      if (err?.response?.status === 400) setGapResult(null);
-    } finally {
-      setGapLoading(false);
-    }
-  }, []);
+  const analysisTargetRole = gapResult?.targetRole || user?.targetRole || "";
+  const targetRole = analysisTargetRole || "No role selected";
+  const hasExistingResume =
+    Boolean(user?.resumeSummary) ||
+    (Array.isArray(user?.resumeSkills) && user.resumeSkills.length > 0) ||
+    skills.length > 0;
 
   const refreshInterviewStats = useCallback(async () => {
     setInterviewLoading(true);
@@ -57,24 +59,18 @@ export default function Dashboard({
 
   useEffect(() => {
     // Defer so the mount effect does not synchronously trigger state updates.
-    const timer = setTimeout(() => {
-      refreshGap();
-      refreshInterviewStats();
-    }, 0);
-
+    const timer = setTimeout(refreshInterviewStats, 0);
     return () => clearTimeout(timer);
-  }, [refreshGap, refreshInterviewStats]);
-
-  function handleResumeUploaded(nextSkills, uploadData) {
-    // The previous gap belongs to the old resume, so clear it and recompute.
-    setGapResult(null);
-    onSkillsUpdated?.(nextSkills, uploadData);
-    refreshGap();
-  }
+  }, [refreshInterviewStats]);
 
   function handleGapAnalyzed(nextResult) {
     setGapResult(nextResult || null);
     setGapLoading(false);
+    saveStoredAnalysis(nextResult || null);
+
+    if (nextResult?.targetRole) {
+      onTargetRoleUpdated?.(nextResult.targetRole);
+    }
   }
 
   function handleInterviewEvaluated(nextData) {
@@ -90,11 +86,16 @@ export default function Dashboard({
     setInterviewLoading(false);
   }
 
-  const resumeMatch = Number(gapResult?.matchPercentage);
-  const hasResumeMatch = Boolean(gapResult) && Number.isFinite(resumeMatch);
+  const matchedCount = getMatchedSkills(gapResult).length;
+  const missingCount = getMissingSkillDetails(gapResult).length;
+  const requiredCount =
+    getRequiredSkills(gapResult).length || matchedCount + missingCount;
+  const resumeMatch = getMatchPercentage(gapResult);
+  const hasResumeMatch = Boolean(gapResult) && requiredCount > 0;
   const averageInterviewScore =
     Number(interviewStats.averageInterviewScore) || 0;
   const hasInterviews = Number(interviewStats.interviewCount) > 0;
+  const hasAnySignal = hasResumeMatch || hasInterviews;
   const overallReadiness =
     hasResumeMatch && hasInterviews
       ? Math.round((resumeMatch + averageInterviewScore) / 2)
@@ -103,19 +104,6 @@ export default function Dashboard({
         : hasInterviews
           ? Math.round(averageInterviewScore)
           : 0;
-  const matchedCount = Array.isArray(gapResult?.matched)
-    ? gapResult.matched.length
-    : Array.isArray(gapResult?.matchedSkills)
-      ? gapResult.matchedSkills.length
-      : 0;
-  const missingCount = Array.isArray(gapResult?.missing)
-    ? gapResult.missing.length
-    : Array.isArray(gapResult?.missingSkills)
-      ? gapResult.missingSkills.length
-      : 0;
-  const requiredCount = Array.isArray(gapResult?.requiredSkills)
-    ? gapResult.requiredSkills.length
-    : matchedCount + missingCount;
   const readinessLabel =
     overallReadiness >= 75
       ? "Placement ready"
@@ -131,6 +119,7 @@ export default function Dashboard({
     averageInterviewScore,
     hasInterviews,
     overallReadiness,
+    hasAnySignal,
     matchedCount,
     missingCount,
     requiredCount,
@@ -160,32 +149,86 @@ export default function Dashboard({
           summary={summary}
         />
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-2">
-          <Reveal delay={0.02}>
-            <ResumeUpload onUploaded={handleResumeUploaded} />
-          </Reveal>
+        <div
+          role="tablist"
+          aria-label="Dashboard sections"
+          className="mt-6 flex flex-wrap gap-1 border-b border-app"
+        >
+          {TABS.map((tab) => {
+            const isActive = activeTab === tab.id;
 
-          <Reveal delay={0.08}>
-            <SkillGap
-              targetRole={user?.targetRole}
-              result={gapResult}
-              onAnalyzed={handleGapAnalyzed}
-            />
-          </Reveal>
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`dashboard-tab-${tab.id}`}
+                aria-selected={isActive}
+                aria-controls={`dashboard-panel-${tab.id}`}
+                onClick={() => setActiveTab(tab.id)}
+                className={`-mb-px border-b-2 px-3 py-2.5 text-sm font-semibold transition-colors ${
+                  isActive
+                    ? "border-[var(--accent)] text-app"
+                    : "border-transparent text-muted hover:text-app"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        <Reveal delay={0.06} className="mt-6">
-          <Roadmap analysis={gapResult} missingSkills={gapResult?.missing} />
-        </Reveal>
+        <div className="mt-5">
+          <div
+            role="tabpanel"
+            id="dashboard-panel-analysis"
+            aria-labelledby="dashboard-tab-analysis"
+            hidden={activeTab !== "analysis"}
+          >
+            <ResumeAnalysis
+              targetRole={analysisTargetRole}
+              hasExistingResume={hasExistingResume}
+              result={gapResult}
+              onAnalyzed={handleGapAnalyzed}
+              onSkillsUpdated={onSkillsUpdated}
+              onAnalysisStart={() => setGapLoading(true)}
+              onAnalysisEnd={() => setGapLoading(false)}
+              isActive={activeTab === "analysis"}
+            />
+          </div>
 
-        <Reveal delay={0.06} className="mt-6">
-          <MockInterview onEvaluated={handleInterviewEvaluated} />
-        </Reveal>
+          <div
+            role="tabpanel"
+            id="dashboard-panel-roadmap"
+            aria-labelledby="dashboard-tab-roadmap"
+            hidden={activeTab !== "roadmap"}
+          >
+            <Roadmap
+              analysis={gapResult}
+              missingSkills={gapResult?.missing}
+              onGoToAnalysis={() => setActiveTab("analysis")}
+              isActive={activeTab === "roadmap"}
+            />
+          </div>
+
+          <div
+            role="tabpanel"
+            id="dashboard-panel-interview"
+            aria-labelledby="dashboard-tab-interview"
+            hidden={activeTab !== "interview"}
+          >
+            <MockInterview
+              key={analysisTargetRole || "no-target-role"}
+              role={analysisTargetRole}
+              stats={interviewStats}
+              onEvaluated={handleInterviewEvaluated}
+            />
+          </div>
+        </div>
       </main>
 
       <footer className="border-t border-app px-4 py-6 text-center text-xs text-muted sm:px-6">
-        Placement Prep · Resume parsing, skill-gap analysis and interview
-        practice
+        Placement Prep · Resume analysis, roadmap and interview practice
       </footer>
     </div>
   );

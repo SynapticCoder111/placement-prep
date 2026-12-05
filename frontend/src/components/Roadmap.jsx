@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { motion } from "framer-motion";
 import axios from "axios";
 import { API_BASE_URL, getErrorMessage } from "../api";
+import { normalizeMissingSkills } from "../lib/analysis";
 import { Skeleton } from "./ui";
 
 const PROGRESS_KEY = "roadmapProgress";
-const EASE = [0.22, 1, 0.36, 1];
 
 const MONTHS = [
   {
@@ -33,8 +32,6 @@ const EMPTY_ROADMAP = {
   month2: [],
   month3: [],
 };
-
-const SEVERITY_RANK = { High: 0, Medium: 1, Low: 2 };
 
 function progressKey(monthKey, step) {
   return `${monthKey}::${step}`;
@@ -79,45 +76,12 @@ function normalizeRoadmap(raw) {
   }, {});
 }
 
-function normalizeSeverity(value) {
-  const severity = String(value || "").toLowerCase();
-  if (severity === "high" || severity === "critical") return "High";
-  if (severity === "low") return "Low";
-  return "Medium";
-}
-
-function normalizeMissingSkills(value) {
-  if (!Array.isArray(value)) return [];
-
-  const seen = new Set();
-
-  return value
-    .map((item) => {
-      if (typeof item === "string") {
-        return { skill: item.trim(), severity: "Medium", reason: "" };
-      }
-      if (item && typeof item === "object") {
-        return {
-          skill: String(item.skill || item.name || "").trim(),
-          severity: normalizeSeverity(item.severity),
-          reason: typeof item.reason === "string" ? item.reason.trim() : "",
-        };
-      }
-      return null;
-    })
-    .filter((item) => {
-      if (!item?.skill) return false;
-      const key = item.skill.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .sort(
-      (a, b) => (SEVERITY_RANK[a.severity] ?? 1) - (SEVERITY_RANK[b.severity] ?? 1)
-    );
-}
-
-export default function Roadmap({ analysis = null, missingSkills } = {}) {
+export default function Roadmap({
+  analysis = null,
+  missingSkills,
+  onGoToAnalysis,
+  isActive = true,
+} = {}) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -190,7 +154,7 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
         setError("Your session has expired. Please log in again.");
       } else if (err?.response?.status === 400) {
         setNotice(
-          "Upload a resume and run a skill-gap analysis to generate your personalized roadmap."
+          "Run a resume analysis first so the roadmap can be built from your actual gaps."
         );
       } else {
         setError(getErrorMessage(err, "Could not generate your roadmap."));
@@ -201,10 +165,12 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
   }, [analysis, missingSkills]);
 
   useEffect(() => {
+    if (!isActive) return undefined;
+
     // Defer so the mount effect does not synchronously trigger state updates.
     const timer = setTimeout(loadRoadmap, 0);
     return () => clearTimeout(timer);
-  }, [loadRoadmap]);
+  }, [isActive, loadRoadmap]);
 
   function toggleStep(monthKey, step) {
     const key = progressKey(monthKey, step);
@@ -252,7 +218,7 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
     <section className="panel p-5 sm:p-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="caption">Step 3</p>
+          <p className="caption">Roadmap</p>
           <h2 className="h2 mt-1">Personalized preparation roadmap</h2>
           <p className="mt-1 small-text">
             A three-month plan built from your highest-priority skill gaps.
@@ -276,7 +242,12 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
       {loading && <RoadmapSkeleton />}
 
       {!loading && notice && (
-        <p className="accent-rule mt-5 body-text">{notice}</p>
+        <EmptyState
+          title="Run a resume analysis first"
+          copy={notice}
+          actionLabel={onGoToAnalysis ? "Go to analysis" : ""}
+          onAction={onGoToAnalysis}
+        />
       )}
 
       {!loading && error && (
@@ -298,13 +269,16 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
           )}
 
           {missing.length > 0 && (
-            <div className="mt-5 border-t border-app pt-4">
+            <div className="panel-2 mt-5 p-4">
               <p className="caption">Skill gaps driving this plan</p>
               <ul className="list-dash mt-2 space-y-1.5">
                 {missing.map((item) => (
                   <li key={item.skill} className="text-sm leading-6">
                     <span className="font-semibold">{item.skill}</span>
-                    <span className="text-muted"> · {item.severity} priority</span>
+                    <span className="text-muted">
+                      {" "}
+                      · {item.severity} priority
+                    </span>
                     {item.reason && (
                       <span className="text-muted"> — {item.reason}</span>
                     )}
@@ -328,11 +302,9 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
                 </p>
               </div>
               <div className="progress-track mt-3">
-                <motion.div
+                <div
                   className="progress-fill"
-                  initial={{ width: 0 }}
-                  animate={{ width: `${progress}%` }}
-                  transition={{ duration: 0.8, ease: EASE }}
+                  style={{ width: `${progress}%` }}
                 />
               </div>
             </div>
@@ -348,27 +320,24 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
               </p>
             </div>
           ) : (
-            <ol className="mt-5 space-y-4">
+            <div className="mt-5 grid gap-4 lg:grid-cols-3">
               {MONTHS.map((month, index) => {
                 const items = roadmap[month.key];
                 const done = items.filter((step) =>
                   checked[progressKey(month.key, step)]
                 ).length;
                 const complete = items.length > 0 && done === items.length;
+                const monthProgress =
+                  items.length > 0 ? Math.round((done / items.length) * 100) : 0;
 
                 return (
-                  <motion.li
+                  <section
                     key={month.key}
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{
-                      duration: 0.35,
-                      delay: index * 0.06,
-                      ease: EASE,
-                    }}
-                    className="panel-2 p-4"
+                    className={`panel-2 flex flex-col p-4 ${
+                      complete ? "border-[var(--accent)]" : ""
+                    }`}
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-3">
                         <span
                           className={`flex h-8 w-8 shrink-0 items-center justify-center border text-xs font-semibold ${
@@ -382,17 +351,23 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
                         <div>
                           <p className="caption">{month.label}</p>
                           <h3 className="h3 mt-1">{month.title}</h3>
-                          <p className="mt-1 small-text">{month.hint}</p>
                         </div>
                       </div>
                       <span className="small-text">
                         {done}/{items.length}
-                        {complete ? " · complete" : ""}
                       </span>
                     </div>
 
+                    <p className="mt-2 small-text">{month.hint}</p>
+                    <div className="progress-track mt-3">
+                      <div
+                        className="progress-fill"
+                        style={{ width: `${monthProgress}%` }}
+                      />
+                    </div>
+
                     {items.length > 0 ? (
-                      <ul className="mt-3">
+                      <ul className="mt-3 flex-1">
                         {items.map((step) => {
                           const key = progressKey(month.key, step);
                           const isDone = Boolean(checked[key]);
@@ -425,14 +400,38 @@ export default function Roadmap({ analysis = null, missingSkills } = {}) {
                         No tasks scheduled for this month.
                       </p>
                     )}
-                  </motion.li>
+
+                    {complete && (
+                      <p className="mt-3 border-t border-app pt-2 text-xs font-semibold text-accent">
+                        Month complete
+                      </p>
+                    )}
+                  </section>
                 );
               })}
-            </ol>
+            </div>
           )}
         </>
       )}
     </section>
+  );
+}
+
+function EmptyState({ title, copy, actionLabel, onAction }) {
+  return (
+    <div className="panel-2 mt-5 p-5">
+      <p className="h3">{title}</p>
+      <p className="mt-1 body-text text-muted">{copy}</p>
+      {actionLabel && onAction && (
+        <button
+          type="button"
+          onClick={onAction}
+          className="btn btn-primary mt-4"
+        >
+          {actionLabel}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -450,21 +449,25 @@ function RoadmapSkeleton() {
         <Skeleton className="mt-3 h-2 w-full" />
       </div>
 
-      {[0, 1, 2].map((item) => (
-        <div key={item} className="panel-2 p-4">
-          <div className="flex items-start justify-between gap-2">
-            <div className="space-y-2">
-              <Skeleton className="h-3 w-24" />
-              <Skeleton className="h-4 w-40" />
+      <div className="grid gap-4 lg:grid-cols-3">
+        {[0, 1, 2].map((item) => (
+          <div key={item} className="panel-2 p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-2">
+                <Skeleton className="h-3 w-24" />
+                <Skeleton className="h-4 w-40" />
+              </div>
+              <Skeleton className="h-5 w-12" />
             </div>
-            <Skeleton className="h-5 w-12" />
+            <Skeleton className="mt-3 h-2 w-full" />
+            <div className="mt-3 space-y-2">
+              <Skeleton className="h-5 w-full" />
+              <Skeleton className="h-5 w-4/5" />
+              <Skeleton className="h-5 w-3/4" />
+            </div>
           </div>
-          <div className="mt-3 space-y-2">
-            <Skeleton className="h-5 w-full" />
-            <Skeleton className="h-5 w-4/5" />
-          </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }

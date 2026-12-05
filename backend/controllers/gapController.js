@@ -1,6 +1,8 @@
 const User = require("../models/User");
 const {
   resolveTargetRole,
+  normalizeTargetRole,
+  getRoleSkills,
   getJobSkills,
   analyzeRoleGap,
   detectRole,
@@ -13,6 +15,49 @@ const {
   cacheRoleSkills,
   mergeUniqueSkills,
 } = require("../services/gapAnalysisService");
+
+function sameRole(first, second) {
+  return String(first || "").trim().toLowerCase() ===
+    String(second || "").trim().toLowerCase();
+}
+
+/**
+ * Makes the role chosen for this analysis the user's current target role.
+ * Without this, a role-only re-analysis (no new resume upload) would update
+ * the analysis result while the interview flow kept using the previous role.
+ * Role skills are replaced (or cleared for custom roles) when the role changes
+ * so they are regenerated for the new role instead of leaking across roles.
+ */
+async function persistRequestedTargetRole(user, requestedRole, analysisRole) {
+  const requested = resolveTargetRole(requestedRole);
+  const nextRole = resolveTargetRole(analysisRole);
+
+  if (!requested || !nextRole) return;
+  if (sameRole(user?.targetRole, nextRole)) return;
+
+  const canonicalRole = normalizeTargetRole(nextRole);
+  const nextSkills = canonicalRole ? getRoleSkills(canonicalRole) : [];
+  const nextSkillsSource = canonicalRole ? "predefined" : "";
+
+  try {
+    await User.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          targetRole: nextRole,
+          targetRoleSkills: nextSkills,
+          targetRoleSkillsSource: nextSkillsSource,
+        },
+      }
+    );
+
+    user.targetRole = nextRole;
+    user.targetRoleSkills = nextSkills;
+    user.targetRoleSkillsSource = nextSkillsSource;
+  } catch (err) {
+    console.error("persistRequestedTargetRole error:", err.message);
+  }
+}
 
 /* -------------------------------------------------------------------------
    POST /api/resume/analyze  (protected)
@@ -87,6 +132,8 @@ async function analyzeGap(req, res) {
         );
         const analysisSource = jobDescription ? "jobDescription" : "targetRole";
 
+        await persistRequestedTargetRole(user, requestedRole, analysisRole);
+
         return res.status(200).json({
           success: true,
           data: {
@@ -127,6 +174,7 @@ async function analyzeGap(req, res) {
     let requiredSkills = [];
     let requiredSkillsSource = "targetRole";
     let roleSkillsModel = null;
+    let roleProfileForCache = null;
     let source = "targetRole";
     let jobSkills = [];
 
@@ -147,8 +195,8 @@ async function analyzeGap(req, res) {
       requiredSkills = roleProfile.skills;
       requiredSkillsSource = roleProfile.source;
       roleSkillsModel = roleProfile.model || null;
+      roleProfileForCache = roleProfile;
       source = "targetRole";
-      await cacheRoleSkills(user, targetRole, roleProfile);
     }
 
     if (requiredSkills.length === 0) {
@@ -157,6 +205,12 @@ async function analyzeGap(req, res) {
         message:
           "Select a target role or provide a job description with recognized skills.",
       });
+    }
+
+    await persistRequestedTargetRole(user, requestedRole, analysisRole);
+
+    if (roleProfileForCache) {
+      await cacheRoleSkills(user, targetRole, roleProfileForCache);
     }
 
     const gap = analyzeRoleGap(resumeSkills, requiredSkills);
