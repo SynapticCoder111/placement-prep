@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import axios from "axios";
 import { API_BASE_URL, getErrorMessage } from "../api";
+import { INTERVIEW_SCORE_MAX } from "../constants/score";
+import { clampScore } from "../lib/format";
 import { Skeleton } from "./ui";
 import InterviewScoreChart from "./dashboard/DashboardCharts";
 
@@ -370,15 +372,24 @@ export default function MockInterview({
   const wordCount = answer.trim() ? answer.trim().split(/\s+/).length : 0;
   const canUseVoice =
     speechSupported && !questionLoading && !loading && Boolean(question);
+  const interviewScoreMax =
+    Number(stats?.scoreMax) > 0 ? Number(stats.scoreMax) : INTERVIEW_SCORE_MAX;
+  const feedbackScoreMax =
+    Number(feedback?.scoreMax) > 0
+      ? Number(feedback.scoreMax)
+      : interviewScoreMax;
   const feedbackScore = feedback
-    ? Math.min(100, Math.max(0, Math.round(Number(feedback.score) || 0)))
+    ? clampScore(feedback.score, feedbackScoreMax)
     : 0;
+  const feedbackPercent =
+    feedbackScoreMax > 0 ? (feedbackScore / feedbackScoreMax) * 100 : 0;
   const interviewScores = Array.isArray(stats?.interviewScores)
     ? stats.interviewScores
     : [];
   const interviewCount = Number(stats?.interviewCount) || 0;
-  const averageInterviewScore = Math.round(
-    Number(stats?.averageInterviewScore) || 0
+  const averageInterviewScore = clampScore(
+    stats?.averageInterviewScore,
+    interviewScoreMax
   );
 
   return (
@@ -411,12 +422,17 @@ export default function MockInterview({
             <p className="caption">Average</p>
             <p className="mt-1 text-2xl font-semibold">
               {interviewCount > 0 ? averageInterviewScore : "—"}
-              {interviewCount > 0 && <span className="small-text"> / 100</span>}
+              {interviewCount > 0 && (
+                <span className="small-text"> / {interviewScoreMax}</span>
+              )}
             </p>
           </div>
         </div>
         <div className="mt-3">
-          <InterviewScoreChart scores={interviewScores} />
+          <InterviewScoreChart
+            scores={interviewScores}
+            scoreMax={interviewScoreMax}
+          />
         </div>
       </div>
 
@@ -587,7 +603,7 @@ export default function MockInterview({
                 <p className="caption">Score</p>
                 <p className="mt-1 text-4xl font-semibold">
                   {feedbackScore}
-                  <span className="small-text"> / 100</span>
+                  <span className="small-text"> / {feedbackScoreMax}</span>
                 </p>
               </div>
               <div className="flex-1 sm:min-w-[12rem]">
@@ -595,7 +611,7 @@ export default function MockInterview({
                   <motion.div
                     className="progress-fill"
                     initial={{ width: 0 }}
-                    animate={{ width: `${feedbackScore}%` }}
+                    animate={{ width: `${feedbackPercent}%` }}
                     transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
                   />
                 </div>

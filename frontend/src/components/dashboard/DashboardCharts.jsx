@@ -7,6 +7,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { INTERVIEW_SCORE_MAX } from "../../constants/score";
 import { CHART_TOOLTIP_STYLE } from "../../constants/ui";
 import { clampScore } from "../../lib/format";
 
@@ -18,7 +19,10 @@ function ChartEmpty({ text }) {
   );
 }
 
-export default function InterviewScoreChart({ scores = [] }) {
+export default function InterviewScoreChart({
+  scores = [],
+  scoreMax = INTERVIEW_SCORE_MAX,
+}) {
   const recent = Array.isArray(scores) ? scores.slice(-8) : [];
 
   if (recent.length === 0) {
@@ -29,7 +33,7 @@ export default function InterviewScoreChart({ scores = [] }) {
 
   const data = recent.map((score, index) => ({
     name: `#${index + 1}`,
-    score: clampScore(score),
+    score: clampScore(score, scoreMax),
   }));
 
   return (
@@ -48,7 +52,7 @@ export default function InterviewScoreChart({ scores = [] }) {
             tickLine={false}
           />
           <YAxis
-            domain={[0, 100]}
+            domain={[0, scoreMax]}
             tick={{ fontSize: 10, fill: "var(--muted)" }}
             axisLine={false}
             tickLine={false}

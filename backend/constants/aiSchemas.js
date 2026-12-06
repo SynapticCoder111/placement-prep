@@ -42,7 +42,7 @@ const INTERVIEW_EVAL_SCHEMA = {
   additionalProperties: false,
   required: ["score", "strengths", "improvements", "recommendedTopics"],
   properties: {
-    score: { type: "number" },
+    score: { type: "number", minimum: 0, maximum: 10 },
     strengths: { type: "array", items: { type: "string" } },
     improvements: { type: "array", items: { type: "string" } },
     recommendedTopics: { type: "array", items: { type: "string" } },

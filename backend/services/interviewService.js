@@ -9,6 +9,11 @@ const { resolveRoleSkills } = require("./roleSkillService");
 const { callLlmJson, getLlmConfig } = require("../llm/groqClient");
 const { INTERVIEW_EVAL_SCHEMA } = require("../constants/aiSchemas");
 const {
+  INTERVIEW_SCORE_MAX,
+  INTERVIEW_LLM_SCORE_MAX,
+} = require("../constants/score");
+const { normalizeScore } = require("../utils/score");
+const {
   ROLE_QUESTIONS,
   ROLE_TOPICS,
   DEFAULT_ROLE,
@@ -115,7 +120,7 @@ function summarizeInterviewScores(rawScores) {
     ? rawScores
         .map(Number)
         .filter(Number.isFinite)
-        .map((score) => Math.min(100, Math.max(0, Math.round(score))))
+        .map((score) => normalizeScore(score, INTERVIEW_SCORE_MAX))
     : [];
 
   const averageInterviewScore = scores.length
@@ -126,6 +131,7 @@ function summarizeInterviewScores(rawScores) {
     interviewScores: scores,
     interviewCount: scores.length,
     averageInterviewScore,
+    scoreMax: INTERVIEW_SCORE_MAX,
   };
 }
 
@@ -206,13 +212,21 @@ function mockEvaluation(question, answer, role, roleSkills = []) {
   };
 }
 
-/** Clamps/validates whatever the model returned. */
-function normalizeEvaluation(raw, role, roleSkills = []) {
-  const numericScore = Number(raw?.score);
-  const score = Number.isFinite(numericScore)
-    ? Math.min(100, Math.max(0, Math.round(numericScore)))
-    : 0;
-
+/**
+ * Normalizes the evaluator output into the public 0-100 interview contract.
+ *
+ * The LLM is prompted to return a 0-10 score, so its source scale is explicit.
+ * Passing a different sourceMax is reserved for tests or future evaluators
+ * whose scale is known. Do not infer the scale from the value: an 8 from a
+ * 0-10 evaluator becomes 80, while an 8 from a 0-100 evaluator stays 8.
+ */
+function normalizeEvaluation(
+  raw,
+  role,
+  roleSkills = [],
+  sourceMax = INTERVIEW_LLM_SCORE_MAX
+) {
+  const score = normalizeScore(raw?.score, sourceMax);
   const recommendedTopics = normalizeTextArray(raw?.recommendedTopics);
 
   return {
@@ -226,7 +240,7 @@ function normalizeEvaluation(raw, role, roleSkills = []) {
 }
 
 async function recordInterviewScore(userId, score) {
-  const safeScore = Math.min(100, Math.max(0, Math.round(Number(score) || 0)));
+  const safeScore = normalizeScore(score, INTERVIEW_SCORE_MAX);
 
   const user = await User.findByIdAndUpdate(
     userId,
@@ -347,11 +361,43 @@ async function getInterviewStats(req, res) {
   }
 }
 
+function buildEvaluationSystemPrompt(role, roleSkills = []) {
+  const skillContext = roleSkills.length
+    ? ` Key role skills: ${roleSkills.join(", ")}.`
+    : "";
+
+  return (
+    `You are an interview coach for ${role} candidates. ` +
+    `Evaluate the answer fairly and specifically.${skillContext} ` +
+    "Score the answer from 0 to 10, where 0 is completely inadequate and 10 is exceptional. " +
+    "Use the full scale: 9-10 excellent, 7-8 strong, 5-6 adequate, 3-4 weak, 0-2 poor. " +
+    "If the question asks about Swift or Kotlin, an answer that correctly explains or uses either language alone fully satisfies the language requirement. " +
+    "Do not require a comparison, do not lower the score for omitting the other language, and do not list the missing comparison as an improvement. " +
+    "If you mention the other language, put it in recommendedTopics as optional learning, not in improvements. " +
+    "The score must be a number from 0 to 10. " +
+    "Return JSON: {score: number, strengths: string[], improvements: string[], recommendedTopics: string[]}."
+  );
+}
+
+function buildEvaluationUserContent(role, question, answer) {
+  const languageNote = /\b(swift|kotlin)\b/i.test(question)
+    ? "\n\nRubric note: A Kotlin-only or Swift-only answer fully satisfies the language requirement. " +
+      "A comparison is optional; do not reduce the score for omitting it. " +
+      "Put any mention of the other language in recommendedTopics, not improvements."
+    : "";
+
+  return (
+    [`Role: ${role}`, `Question: ${question}`, `Answer: ${answer}`].join(
+      "\n\n"
+    ) + languageNote
+  );
+}
+
 /* -------------------------------------------------------------------------
    POST /api/ai/evaluate  (protected)
    Body: { "question": "...", "answer": "...", "role": "optional" }
    Returns { score, strengths, improvements, recommendedTopics } plus
-   the updated average score used by the dashboard.
+   the updated average score used by the dashboard. Scores are always 0-100.
    ------------------------------------------------------------------------- */
 async function evaluateAnswer(req, res) {
   const question =
@@ -388,10 +434,6 @@ async function evaluateAnswer(req, res) {
       evaluation = mockEvaluation(question, answer, role, roleSkills);
       mock = true;
     } else {
-      const skillContext = roleSkills.length
-        ? ` Key role skills: ${roleSkills.join(", ")}.`
-        : "";
-
       const llmRes = await callLlmJson({
         schemaName: "interview_evaluation",
         schema: INTERVIEW_EVAL_SCHEMA,
@@ -401,18 +443,11 @@ async function evaluateAnswer(req, res) {
         messages: [
           {
             role: "system",
-            content:
-              `You are an interview coach for ${role} candidates. ` +
-              `Evaluate the answer fairly and specifically.${skillContext} ` +
-              "Return JSON: {score: number, strengths: string[], improvements: string[], recommendedTopics: string[]}.",
+            content: buildEvaluationSystemPrompt(role, roleSkills),
           },
           {
             role: "user",
-            content: [
-              `Role: ${role}`,
-              `Question: ${question}`,
-              `Answer: ${answer}`,
-            ].join("\n\n"),
+            content: buildEvaluationUserContent(role, question, answer),
           },
         ],
       });
@@ -453,6 +488,7 @@ async function evaluateAnswer(req, res) {
       interviewScores: [],
       interviewCount: 0,
       averageInterviewScore: 0,
+      scoreMax: INTERVIEW_SCORE_MAX,
     };
 
     try {
@@ -475,6 +511,7 @@ async function evaluateAnswer(req, res) {
         ...evaluation,
         role,
         ...stats,
+        scoreMax: INTERVIEW_SCORE_MAX,
       },
     });
   } catch (err) {
@@ -495,4 +532,6 @@ module.exports = {
   summarizeInterviewScores,
   mockEvaluation,
   normalizeEvaluation,
+  buildEvaluationSystemPrompt,
+  buildEvaluationUserContent,
 };

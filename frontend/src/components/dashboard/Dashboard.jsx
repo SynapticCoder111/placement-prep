@@ -8,6 +8,7 @@ import {
   getRequiredSkills,
 } from "../../lib/analysis";
 import { readStoredAnalysis, saveStoredAnalysis } from "../../lib/analysisStorage";
+import { clampScore } from "../../lib/format";
 import ResumeAnalysis from "../analysis/ResumeAnalysis";
 import Roadmap from "../Roadmap";
 import MockInterview from "../MockInterview";
@@ -82,6 +83,8 @@ export default function Dashboard({
         : [],
       interviewCount: Number(nextData.interviewCount) || 0,
       averageInterviewScore: Number(nextData.averageInterviewScore) || 0,
+      scoreMax:
+        Number(nextData.scoreMax) || EMPTY_INTERVIEW_STATS.scoreMax,
     });
     setInterviewLoading(false);
   }
@@ -92,8 +95,12 @@ export default function Dashboard({
     getRequiredSkills(gapResult).length || matchedCount + missingCount;
   const resumeMatch = getMatchPercentage(gapResult);
   const hasResumeMatch = Boolean(gapResult) && requiredCount > 0;
-  const averageInterviewScore =
-    Number(interviewStats.averageInterviewScore) || 0;
+  const interviewScoreMax =
+    Number(interviewStats.scoreMax) || EMPTY_INTERVIEW_STATS.scoreMax;
+  const averageInterviewScore = clampScore(
+    interviewStats.averageInterviewScore,
+    interviewScoreMax
+  );
   const hasInterviews = Number(interviewStats.interviewCount) > 0;
   const hasAnySignal = hasResumeMatch || hasInterviews;
   const overallReadiness =
