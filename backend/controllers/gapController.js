@@ -10,11 +10,14 @@ const {
 const { resolveRoleSkills } = require("../services/roleSkillService");
 const { getLlmConfig } = require("../llm/groqClient");
 const { analyzeResumeWithLLM } = require("../llm/resumeLlmAnalyzer");
+const { buildAnalysisId } = require("../utils/analysisId");
 const {
   analyzeSkillGapWithAI,
   cacheRoleSkills,
   mergeUniqueSkills,
 } = require("../services/gapAnalysisService");
+
+const MAX_RETURNED_JD_CHARS = 6000;
 
 function sameRole(first, second) {
   return String(first || "").trim().toLowerCase() ===
@@ -65,13 +68,18 @@ async function persistRequestedTargetRole(user, requestedRole, analysisRole) {
 
    Response contract:
    {
+     analysisId,
      matchPercentage,
      readinessScore,
      matched: string[],
      missing: string[],
      missingSkills: [{ skill, severity, reason }],
-     roadmap: { month1: string[], month2: string[], month3: string[] }
+     targetRole,
+     jobDescription
    }
+
+   Roadmap generation is a separate endpoint so analyzing a resume does not
+   spend a roadmap request or generate a plan.
    ------------------------------------------------------------------------- */
 async function analyzeGap(req, res) {
   const jobDescription =
@@ -111,6 +119,16 @@ async function analyzeGap(req, res) {
     const detectedRole = detectRole(jobDescription);
     const analysisRole = targetRole || detectedRole || "";
     const analysisRoleLabel = analysisRole || "the target role";
+    const returnedJobDescription = jobDescription.slice(
+      0,
+      MAX_RETURNED_JD_CHARS
+    );
+    const analysisId = buildAnalysisId({
+      resumeText,
+      resumeSkills,
+      targetRole: analysisRole,
+      jobDescription: returnedJobDescription,
+    });
     const storedPredictedRoles = Array.isArray(user.predictedRoles)
       ? user.predictedRoles
       : [];
@@ -144,13 +162,14 @@ async function analyzeGap(req, res) {
             missingSkills: llmAnalysis.missingSkills,
             missingSkillDetails: llmAnalysis.missingSkills,
             missingSkillNames: llmAnalysis.missing,
-            roadmap: llmAnalysis.roadmap,
+            analysisId,
             analysis: {
               summary: llmAnalysis.summary,
               source: "ai",
               model: llmAnalysis.model || null,
             },
             targetRole: analysisRole || null,
+            jobDescription: returnedJobDescription,
             requiredSkills: llmAnalysis.requiredSkills,
             requiredSkillsSource: "ai",
             roleSkillsModel: llmAnalysis.model || null,
@@ -231,13 +250,14 @@ async function analyzeGap(req, res) {
         missingSkills: details.missingSkills,
         missingSkillDetails: details.missingSkills,
         missingSkillNames: gap.missing,
-        roadmap: details.roadmap,
+        analysisId,
         analysis: {
           summary: details.summary,
           source: details.source,
           model: details.model || null,
         },
         targetRole: analysisRole || null,
+        jobDescription: returnedJobDescription,
         requiredSkills,
         requiredSkillsSource,
         roleSkillsModel,

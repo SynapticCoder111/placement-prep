@@ -4,6 +4,12 @@ import axios from "axios";
 import { API_BASE_URL, getErrorMessage } from "../api";
 import { INTERVIEW_SCORE_MAX } from "../constants/score";
 import { clampScore } from "../lib/format";
+import {
+  audioCaptureErrorMessage,
+  extensionForMime,
+  startAudioCapture,
+  supportsAudioRecording,
+} from "../lib/audioRecorder";
 import { Skeleton } from "./ui";
 import InterviewScoreChart from "./dashboard/DashboardCharts";
 
@@ -57,17 +63,34 @@ export default function MockInterview({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null);
+
+  const [audioSupported] = useState(() => supportsAudioRecording());
+  const [browserSpeechSupported] = useState(() => Boolean(getSpeechRecognition()));
+  const [voiceMode, setVoiceMode] = useState(() =>
+    supportsAudioRecording() ? "ml" : "browser"
+  );
+  const [smartCleanup, setSmartCleanup] = useState(true);
   const [isRecording, setIsRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [liveChunksCount, setLiveChunksCount] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [micLevel, setMicLevel] = useState(0);
   const [interimTranscript, setInterimTranscript] = useState("");
   const [voiceError, setVoiceError] = useState("");
-  const [speechSupported] = useState(() => Boolean(getSpeechRecognition()));
+  const [transcriptMeta, setTranscriptMeta] = useState(null);
+  const [showingRawTranscript, setShowingRawTranscript] = useState(false);
 
+  const captureRef = useRef(null);
   const recognitionRef = useRef(null);
   const timerRef = useRef(null);
   const startedAtRef = useRef(0);
   const finalAnswerRef = useRef("");
   const interimRef = useRef("");
+  const answerPrefixRef = useRef("");
+  const liveTranscriptRef = useRef("");
+  const liveQueueRef = useRef(Promise.resolve());
+  const lastSttModelRef = useRef("whisper-large-v3-turbo");
+  const sessionIdRef = useRef(0);
   const isRecordingRef = useRef(false);
 
   const clearTimer = useCallback(() => {
@@ -77,7 +100,36 @@ export default function MockInterview({
     }
   }, []);
 
-  const stopVoiceInput = useCallback(() => {
+  const abortActiveVoice = useCallback(() => {
+    sessionIdRef.current += 1;
+
+    if (captureRef.current) {
+      captureRef.current.abort();
+      captureRef.current = null;
+    }
+
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    if (recognition) {
+      try {
+        recognition.abort();
+      } catch {
+        // The recognizer may already have stopped.
+      }
+    }
+
+    interimRef.current = "";
+    liveTranscriptRef.current = "";
+    liveQueueRef.current = Promise.resolve();
+    isRecordingRef.current = false;
+    setIsRecording(false);
+    setLiveChunksCount(0);
+    setMicLevel(0);
+    setInterimTranscript("");
+    clearTimer();
+  }, [clearTimer]);
+
+  const stopBrowserSpeech = useCallback(() => {
     const recognition = recognitionRef.current;
     const hadSession = Boolean(recognition);
     const pendingInterim = interimRef.current.trim();
@@ -88,7 +140,6 @@ export default function MockInterview({
         .join(" ");
     }
 
-    // Null the ref before aborting so late recognition callbacks are ignored.
     recognitionRef.current = null;
     if (recognition) {
       try {
@@ -109,14 +160,196 @@ export default function MockInterview({
     }
   }, [clearTimer]);
 
+  const enqueueRealtimeSegment = useCallback(
+    (blob, mimeType, sessionId, interviewRole, questionText) => {
+      const token = localStorage.getItem("token");
+      if (!token || !blob || blob.size < 400) return Promise.resolve();
+
+      const run = async () => {
+        if (sessionIdRef.current !== sessionId) return;
+
+        const ext = extensionForMime(blob.type || mimeType);
+        const formData = new FormData();
+        formData.append("audio", blob, `segment.${ext}`);
+        formData.append("role", interviewRole);
+        formData.append("question", questionText);
+        formData.append("mode", "realtime");
+        formData.append("smartCleanup", "false");
+        if (liveTranscriptRef.current) {
+          formData.append("previousText", liveTranscriptRef.current.slice(-240));
+        }
+
+        try {
+          const { data } = await axios.post(
+            `${API_BASE_URL}/ai/transcribe`,
+            formData,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+
+          if (sessionIdRef.current !== sessionId) return;
+
+          const chunkText =
+            typeof data?.data?.transcript === "string"
+              ? data.data.transcript.trim()
+              : "";
+          if (data?.data?.sttModel) {
+            lastSttModelRef.current = data.data.sttModel;
+          }
+
+          if (chunkText) {
+            liveTranscriptRef.current = [
+              liveTranscriptRef.current,
+              chunkText,
+            ]
+              .filter(Boolean)
+              .join(" ");
+            setLiveChunksCount((count) => count + 1);
+            setAnswer(
+              [answerPrefixRef.current, liveTranscriptRef.current]
+                .filter(Boolean)
+                .join(" ")
+            );
+          }
+        } catch (err) {
+          if (sessionIdRef.current !== sessionId) return;
+
+          const status = err?.response?.status;
+          const code = err?.response?.data?.code;
+          if (
+            status === 503 &&
+            code === "STT_NOT_CONFIGURED" &&
+            browserSpeechSupported
+          ) {
+            abortActiveVoice();
+            setVoiceMode("browser");
+            setVoiceError(
+              "Server ML transcription is not configured; switched to browser voice input."
+            );
+          } else if (status === 401) {
+            abortActiveVoice();
+            setVoiceError("Your session has expired. Please log in again.");
+          } else {
+            setVoiceError(
+              getErrorMessage(err, "Live transcription chunk failed.")
+            );
+          }
+        }
+      };
+
+      const nextPromise = liveQueueRef.current.then(run, run);
+      liveQueueRef.current = nextPromise;
+      return nextPromise;
+    },
+    [abortActiveVoice, browserSpeechSupported]
+  );
+
+  const stopMlRecording = useCallback(async () => {
+    const capture = captureRef.current;
+    const sessionId = sessionIdRef.current;
+    captureRef.current = null;
+    isRecordingRef.current = false;
+    setIsRecording(false);
+    setMicLevel(0);
+    clearTimer();
+
+    if (!capture) return;
+
+    const storedUser = readStoredUser();
+    const interviewRole =
+      question?.role || targetRole || storedUser?.targetRole || "";
+    const questionText = question?.question || "";
+
+    setTranscribing(true);
+
+    try {
+      const tail = await capture.stop();
+      if (tail?.blob) {
+        await enqueueRealtimeSegment(
+          tail.blob,
+          tail.mimeType,
+          sessionId,
+          interviewRole,
+          questionText
+        );
+      } else {
+        await liveQueueRef.current;
+      }
+
+      if (sessionIdRef.current !== sessionId) return;
+
+      const rawFull = liveTranscriptRef.current.trim();
+      if (!rawFull) {
+        setVoiceError(
+          "No speech was detected in that recording. Speak closer to the microphone and try again."
+        );
+        return;
+      }
+
+      const prefix = answerPrefixRef.current.trim();
+      const combinedRaw = [prefix, rawFull].filter(Boolean).join(" ");
+      let finalCleaned = rawFull;
+      let cleanupApplied = false;
+      let cleanupModel = null;
+
+      if (smartCleanup) {
+        const token = localStorage.getItem("token");
+        if (token) {
+          try {
+            const { data } = await axios.post(
+              `${API_BASE_URL}/ai/cleanup-transcript`,
+              {
+                transcript: rawFull,
+                role: interviewRole,
+                question: questionText,
+              },
+              { headers: { Authorization: `Bearer ${token}` } }
+            );
+            const cleaned =
+              typeof data?.data?.transcript === "string"
+                ? data.data.transcript.trim()
+                : "";
+            if (cleaned) {
+              finalCleaned = cleaned;
+              cleanupApplied =
+                Boolean(data?.data?.cleanupApplied) && cleaned !== rawFull;
+              cleanupModel = data?.data?.cleanupModel || null;
+            }
+          } catch {
+            // Keep the live Whisper transcript if optional cleanup fails.
+          }
+        }
+      }
+
+      if (sessionIdRef.current !== sessionId) return;
+
+      const combinedCleaned = [prefix, finalCleaned].filter(Boolean).join(" ");
+      setAnswer(combinedCleaned);
+      setShowingRawTranscript(false);
+      setTranscriptMeta({
+        prefix,
+        cleaned: finalCleaned,
+        raw: rawFull,
+        combinedCleaned,
+        combinedRaw,
+        cleanupApplied,
+        sttModel: lastSttModelRef.current || "whisper-large-v3-turbo",
+        cleanupModel,
+      });
+    } finally {
+      setTranscribing(false);
+    }
+  }, [clearTimer, enqueueRealtimeSegment, question, smartCleanup, targetRole]);
+
   const fetchQuestion = useCallback(
     async (excludeId = "") => {
       const token = localStorage.getItem("token");
 
-      stopVoiceInput();
+      abortActiveVoice();
+      setTranscribing(false);
       setElapsedSeconds(0);
-      setInterimTranscript("");
       setVoiceError("");
+      setTranscriptMeta(null);
+      setShowingRawTranscript(false);
 
       if (!token) {
         setQuestion(null);
@@ -163,38 +396,80 @@ export default function MockInterview({
         setQuestionLoading(false);
       }
     },
-    [stopVoiceInput, targetRole]
+    [abortActiveVoice, targetRole]
   );
 
   useEffect(() => {
-    // Defer so the mount effect does not synchronously trigger state updates.
     const timer = setTimeout(() => fetchQuestion(), 0);
     return () => clearTimeout(timer);
   }, [fetchQuestion]);
 
   useEffect(() => {
     return () => {
-      const recognition = recognitionRef.current;
-      recognitionRef.current = null;
+      abortActiveVoice();
+    };
+  }, [abortActiveVoice]);
 
-      if (recognition) {
-        try {
-          recognition.abort();
-        } catch {
-          // Ignore cleanup errors.
-        }
+  async function startMlRecording() {
+    const sessionId = sessionIdRef.current + 1;
+    sessionIdRef.current = sessionId;
+
+    setVoiceError("");
+    setError("");
+    setFeedback(null);
+    setTranscriptMeta(null);
+    setShowingRawTranscript(false);
+    setLiveChunksCount(0);
+    setElapsedSeconds(0);
+    setMicLevel(0);
+    answerPrefixRef.current = answer.trim();
+    liveTranscriptRef.current = "";
+    liveQueueRef.current = Promise.resolve();
+
+    const storedUser = readStoredUser();
+    const interviewRole =
+      question?.role || targetRole || storedUser?.targetRole || "";
+    const questionText = question?.question || "";
+
+    try {
+      const capture = await startAudioCapture({
+        onLevel: (level) => setMicLevel(level),
+        onSegment: (blob, mimeType) => {
+          enqueueRealtimeSegment(
+            blob,
+            mimeType,
+            sessionId,
+            interviewRole,
+            questionText
+          );
+        },
+      });
+
+      if (sessionIdRef.current !== sessionId) {
+        capture.abort();
+        return;
       }
 
+      captureRef.current = capture;
+      isRecordingRef.current = true;
+      setIsRecording(true);
+      startedAtRef.current = Date.now();
+
+      timerRef.current = setInterval(() => {
+        const next = Math.floor((Date.now() - startedAtRef.current) / 1000);
+        setElapsedSeconds((current) => (current === next ? current : next));
+      }, 250);
+    } catch (err) {
+      captureRef.current = null;
+      isRecordingRef.current = false;
+      setIsRecording(false);
+      setMicLevel(0);
       clearTimer();
-    };
-  }, [clearTimer]);
-
-  function startVoiceInput() {
-    if (isRecordingRef.current) {
-      stopVoiceInput();
-      return;
+      setVoiceError(audioCaptureErrorMessage(err));
     }
+  }
 
+  function startBrowserSpeech() {
     const SpeechRecognition = getSpeechRecognition();
 
     if (!SpeechRecognition) {
@@ -260,7 +535,7 @@ export default function MockInterview({
         event.error === "audio-capture" ||
         event.error === "network"
       ) {
-        stopVoiceInput();
+        stopBrowserSpeech();
       }
     };
 
@@ -307,11 +582,31 @@ export default function MockInterview({
   }
 
   function toggleVoiceInput() {
+    if (transcribing) return;
+
     if (isRecordingRef.current) {
-      stopVoiceInput();
-    } else {
-      startVoiceInput();
+      if (voiceMode === "ml" && captureRef.current) {
+        stopMlRecording();
+      } else {
+        stopBrowserSpeech();
+      }
+      return;
     }
+
+    if (voiceMode === "ml" && audioSupported) {
+      startMlRecording();
+    } else {
+      startBrowserSpeech();
+    }
+  }
+
+  function toggleRawTranscript() {
+    if (!transcriptMeta) return;
+    const nextShowRaw = !showingRawTranscript;
+    setShowingRawTranscript(nextShowRaw);
+    setAnswer(
+      nextShowRaw ? transcriptMeta.combinedRaw : transcriptMeta.combinedCleaned
+    );
   }
 
   async function handleSubmit(event) {
@@ -322,8 +617,8 @@ export default function MockInterview({
       return;
     }
 
-    if (isRecordingRef.current) {
-      setError("Stop the recording before requesting feedback.");
+    if (isRecordingRef.current || transcribing) {
+      setError("Stop recording before requesting feedback.");
       return;
     }
 
@@ -369,9 +664,15 @@ export default function MockInterview({
     }
   }
 
+  const speechSupported =
+    voiceMode === "ml" ? audioSupported : browserSpeechSupported;
   const wordCount = answer.trim() ? answer.trim().split(/\s+/).length : 0;
   const canUseVoice =
-    speechSupported && !questionLoading && !loading && Boolean(question);
+    speechSupported &&
+    !questionLoading &&
+    !loading &&
+    !transcribing &&
+    Boolean(question);
   const interviewScoreMax =
     Number(stats?.scoreMax) > 0 ? Number(stats.scoreMax) : INTERVIEW_SCORE_MAX;
   const feedbackScoreMax =
@@ -404,7 +705,11 @@ export default function MockInterview({
           </p>
         </div>
         <p className="small-text">
-          {speechSupported ? "Voice input ready" : "Voice input unavailable"}
+          {audioSupported && voiceMode === "ml"
+            ? "Real-time Whisper ML ready"
+            : speechSupported
+              ? "Browser voice ready"
+              : "Voice input unavailable"}
         </p>
       </header>
 
@@ -419,15 +724,23 @@ export default function MockInterview({
             </p>
           </div>
           <div className="text-left sm:text-right">
-            <p className="caption">Average</p>
-            <p className="mt-1 text-2xl font-semibold">
-              {interviewCount > 0 ? averageInterviewScore : "—"}
+            <p className="caption">Average Score</p>
+            <p
+              className={`mt-1 font-semibold ${
+                interviewCount > 0 ? "text-2xl" : "text-base leading-6"
+              }`}
+            >
+              {interviewCount > 0 ? averageInterviewScore : "Not yet available"}
               {interviewCount > 0 && (
                 <span className="small-text"> / {interviewScoreMax}</span>
               )}
             </p>
           </div>
         </div>
+        <p className="mt-2 text-xs leading-5 text-muted">
+          Mean of all saved mock-interview scores on this account, across
+          roles—not only the role selected above.
+        </p>
         <div className="mt-3">
           <InterviewScoreChart
             scores={interviewScores}
@@ -466,7 +779,11 @@ export default function MockInterview({
                 disabled={!canUseVoice}
                 className={`btn ${isRecording ? "btn-danger" : "btn-primary"}`}
               >
-                {isRecording ? "Stop recording" : "Start recording"}
+                {transcribing
+                  ? "Finalizing..."
+                  : isRecording
+                    ? "Stop recording"
+                    : "Start recording"}
               </button>
 
               <div className="flex items-baseline gap-2">
@@ -474,20 +791,77 @@ export default function MockInterview({
                   {formatDuration(elapsedSeconds)}
                 </span>
                 <span className="small-text">
-                  {isRecording ? "Listening..." : "Voice timer"}
+                  {transcribing
+                    ? "Polishing final phrase..."
+                    : isRecording
+                      ? voiceMode === "ml"
+                        ? liveChunksCount > 0
+                          ? `Live ML · ${liveChunksCount} segment${liveChunksCount === 1 ? "" : "s"} transcribed`
+                          : "Live ML listening..."
+                        : "Listening..."
+                      : "Voice timer"}
                 </span>
               </div>
             </div>
 
-            <span className="small-text">
-              {speechSupported
-                ? "Speech-to-text ready"
-                : "Try Chrome, Edge, or Safari"}
-            </span>
+            <div className="flex flex-wrap items-center gap-3 small-text">
+              {voiceMode === "ml" && audioSupported && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={smartCleanup}
+                    onChange={(event) => setSmartCleanup(event.target.checked)}
+                    disabled={isRecording || transcribing}
+                    className="h-3.5 w-3.5 cursor-pointer"
+                  />
+                  <span>Smart cleanup</span>
+                </label>
+              )}
+
+              {audioSupported && browserSpeechSupported && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVoiceMode((current) =>
+                      current === "ml" ? "browser" : "ml"
+                    )
+                  }
+                  disabled={isRecording || transcribing}
+                  className="underline decoration-[var(--border)] underline-offset-4 hover:text-app disabled:opacity-50"
+                >
+                  {voiceMode === "ml" ? "Use browser STT" : "Use Whisper ML"}
+                </button>
+              )}
+            </div>
           </div>
 
           <AnimatePresence initial={false}>
-            {isRecording && (
+            {isRecording && voiceMode === "ml" && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2 }}
+                className="overflow-hidden"
+              >
+                <div className="mt-3">
+                  <div className="progress-track">
+                    <div
+                      className="progress-fill"
+                      style={{ width: `${Math.max(6, micLevel)}%` }}
+                    />
+                  </div>
+                  <p className="mt-2 small-text">
+                    Speak naturally—phrases stream into your answer in real time
+                    via Whisper ML as you pause or every few seconds.
+                  </p>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence initial={false}>
+            {isRecording && voiceMode === "browser" && (
               <motion.div
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
@@ -515,6 +889,30 @@ export default function MockInterview({
             )}
           </AnimatePresence>
 
+          {transcriptMeta && !isRecording && !transcribing && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-app pt-2.5 small-text">
+              <span>
+                Transcribed live by {transcriptMeta.sttModel}
+                {transcriptMeta.cleanupApplied
+                  ? showingRawTranscript
+                    ? " (showing raw verbatim)"
+                    : ` · Wispr-style cleanup (${transcriptMeta.cleanupModel || "LLM"})`
+                  : ""}
+              </span>
+              {transcriptMeta.cleanupApplied && (
+                <button
+                  type="button"
+                  onClick={toggleRawTranscript}
+                  className="underline decoration-[var(--border)] underline-offset-4 hover:text-app"
+                >
+                  {showingRawTranscript
+                    ? "Use cleaned transcript"
+                    : "Use raw transcript"}
+                </button>
+              )}
+            </div>
+          )}
+
           {voiceError && (
             <p role="alert" className="mt-3 text-sm text-danger">
               {voiceError}
@@ -523,8 +921,8 @@ export default function MockInterview({
 
           {!speechSupported && (
             <p className="mt-3 small-text">
-              Voice input uses the Web Speech API. You can still type your answer
-              below.
+              Microphone recording is unavailable in this browser. You can type
+              your answer below.
             </p>
           )}
         </div>
@@ -534,7 +932,11 @@ export default function MockInterview({
             Your answer
           </label>
           <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-subtle">
-            {isRecording ? "Voice transcript" : "Text or voice"}
+            {transcribing
+              ? "Finalizing"
+              : isRecording
+                ? "Live transcript"
+                : "Text or voice"}
           </span>
         </div>
         <textarea
@@ -542,20 +944,24 @@ export default function MockInterview({
           rows={8}
           value={answer}
           onChange={(event) => setAnswer(event.target.value)}
-          readOnly={isRecording}
+          readOnly={isRecording || transcribing}
           disabled={questionLoading || loading || !question}
           placeholder={
-            isRecording
-              ? "Listening... speak your answer."
-              : "Use STAR: situation, task, action, result. Include numbers where you can."
+            transcribing
+              ? "Finalizing your transcript..."
+              : isRecording
+                ? "Listening... your words appear live here as you speak."
+                : "Use STAR: situation, task, action, result. Include numbers where you can."
           }
           className="input"
         />
         <div className="mt-1 flex justify-between gap-3 small-text">
           <span>
-            {isRecording
-              ? "Recording in progress — stop to edit your answer."
-              : "Longer, specific answers score better."}
+            {transcribing
+              ? "Finishing final phrase..."
+              : isRecording
+                ? "Real-time transcription active — stop when finished."
+                : "Longer, specific answers score better."}
           </span>
           <span>{wordCount} words</span>
         </div>
@@ -569,7 +975,9 @@ export default function MockInterview({
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           <button
             type="submit"
-            disabled={loading || questionLoading || !question || isRecording}
+            disabled={
+              loading || questionLoading || !question || isRecording || transcribing
+            }
             className="btn btn-primary flex-1"
           >
             {loading ? "Evaluating..." : "Get feedback"}
@@ -578,7 +986,7 @@ export default function MockInterview({
           <button
             type="button"
             onClick={() => fetchQuestion(question?.id)}
-            disabled={questionLoading || loading}
+            disabled={questionLoading || loading || transcribing}
             className="btn btn-secondary flex-1"
           >
             {questionLoading ? "Loading question..." : "Next question"}
@@ -600,7 +1008,7 @@ export default function MockInterview({
           >
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-app pb-4">
               <div>
-                <p className="caption">Score</p>
+                <p className="caption">Answer Score</p>
                 <p className="mt-1 text-4xl font-semibold">
                   {feedbackScore}
                   <span className="small-text"> / {feedbackScoreMax}</span>
@@ -620,6 +1028,11 @@ export default function MockInterview({
                 )}
               </div>
             </div>
+
+            <p className="mt-2 text-xs leading-5 text-muted">
+              This answer only. Scores use a 0–{feedbackScoreMax} scale and are
+              added to your history.
+            </p>
 
             <div className="mt-4 space-y-4">
               <FeedbackList title="Strengths" items={feedback.strengths} />

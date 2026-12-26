@@ -7,13 +7,16 @@ const {
   getJobSkills,
   analyzeRoleGap,
   buildMissingSkillDetails,
+  detectRole,
 } = require("../utils/skillExtractor");
 const { resolveRoleSkills } = require("../services/roleSkillService");
-const { extractResumeProfileWithLLM } = require("../llm/resumeLlmAnalyzer");
+const { getLlmConfig } = require("../llm/groqClient");
 const {
-  generateRoadmap: buildRoadmap,
-  generateMonthlyRoadmap,
-} = require("../utils/roadmapGenerator");
+  extractResumeProfileWithLLM,
+  analyzeResumeWithLLM,
+} = require("../llm/resumeLlmAnalyzer");
+const { generateRoadmap: buildRoadmap } = require("../utils/roadmapGenerator");
+const { generateRoadmapPlan } = require("../services/roadmapService");
 const { cleanText, normalizeMissingInput } = require("../utils/textUtils");
 
 const MAX_RESUME_CHARS = 200000;
@@ -156,7 +159,9 @@ async function uploadResume(req, res) {
 /* -------------------------------------------------------------------------
    POST /api/resume/roadmap  (protected)
    Body: {
-     "missingSkills": ["React"],          // optional: reuse the latest analysis
+     "analysisId": "optional analysis identifier",
+     "analysisSummary": "optional completed-analysis summary",
+     "missingSkills": ["React"],          // reuse the completed analysis
      "jobDescription": "optional",
      "targetRole": "optional override"
    }
@@ -164,8 +169,12 @@ async function uploadResume(req, res) {
    missingSkills also accepts the detailed objects returned by
    /api/resume/analyze: [{ skill, severity, reason }].
 
+   This endpoint is called only after the user explicitly requests a roadmap.
+   It uses one roadmap-generation request and returns the saved-plan contract.
+
    Response:
    {
+     analysisId,
      missingSkills: [{ skill, severity, reason }],
      roadmap: { month1: string[], month2: string[], month3: string[] },
      skillRoadmap: [{ skill, steps }] // legacy checklist
@@ -181,6 +190,12 @@ async function generateRoadmap(req, res) {
       : "";
   const requestedRole =
     typeof req.body?.targetRole === "string" ? req.body.targetRole.trim() : "";
+  const analysisId =
+    typeof req.body?.analysisId === "string" ? req.body.analysisId.trim() : "";
+  const analysisSummary =
+    typeof req.body?.analysisSummary === "string"
+      ? req.body.analysisSummary.trim()
+      : "";
 
   try {
     const user = await User.findById(req.user.id).select(
@@ -219,33 +234,55 @@ async function generateRoadmap(req, res) {
         });
       }
 
-      // A custom JD takes priority when it contains recognizable skills.
-      if (jobDescription) {
-        const jobSkills = getJobSkills(jobDescription);
-        if (jobSkills.length > 0) {
-          requiredSkills = jobSkills;
-          requiredSkillsSource = "jobDescription";
-          source = "jobDescription";
+      const detectedRole = detectRole(jobDescription);
+      const effectiveRole = targetRole || detectedRole || "";
+
+      if (hasResumeText && getLlmConfig().apiKey && (effectiveRole || jobDescription)) {
+        const llmAnalysis = await analyzeResumeWithLLM({
+          resumeText: user.resumeText,
+          resumeSkills,
+          targetRole: effectiveRole || "the target role",
+          jobDescription,
+        });
+
+        if (llmAnalysis?.ok) {
+          missingInput = llmAnalysis.missingSkills;
+          requiredSkills = llmAnalysis.requiredSkills;
+          requiredSkillsSource = "ai";
+          roleSkillsModel = llmAnalysis.model || null;
+          source = jobDescription ? "jobDescription" : "targetRole";
         }
       }
 
-      if (requiredSkills.length === 0 && targetRole) {
-        const roleProfile = await resolveRoleSkills({ role: targetRole, user });
-        requiredSkills = roleProfile.skills;
-        requiredSkillsSource = roleProfile.source;
-        roleSkillsModel = roleProfile.model || null;
-        source = "targetRole";
-      }
-
+      // Deterministic fallback when LLM is unavailable or no LLM result was produced.
       if (requiredSkills.length === 0) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Select a target role or provide a job description with recognized skills.",
-        });
-      }
+        if (jobDescription) {
+          const jobSkills = getJobSkills(jobDescription);
+          if (jobSkills.length > 0) {
+            requiredSkills = jobSkills;
+            requiredSkillsSource = "jobDescription";
+            source = "jobDescription";
+          }
+        }
 
-      missingInput = analyzeRoleGap(resumeSkills, requiredSkills).missing;
+        if (requiredSkills.length === 0 && effectiveRole) {
+          const roleProfile = await resolveRoleSkills({ role: effectiveRole, user });
+          requiredSkills = roleProfile.skills;
+          requiredSkillsSource = roleProfile.source;
+          roleSkillsModel = roleProfile.model || null;
+          source = "targetRole";
+        }
+
+        if (requiredSkills.length === 0) {
+          return res.status(400).json({
+            success: false,
+            message:
+              "Select a target role or provide a job description with recognized skills.",
+          });
+        }
+
+        missingInput = analyzeRoleGap(resumeSkills, requiredSkills).missing;
+      }
     }
 
     const missingSkills = buildMissingSkillDetails(
@@ -254,18 +291,28 @@ async function generateRoadmap(req, res) {
     );
     const missingSkillNames = missingSkills.map((item) => item.skill);
     const skillRoadmap = buildRoadmap(missingSkillNames);
-    const roadmap = generateMonthlyRoadmap(
+    const plan = await generateRoadmapPlan({
+      targetRole: targetRole || "",
       missingSkills,
-      targetRole || "your target role"
-    );
+      jobDescription,
+      analysisSummary,
+    });
+    const roadmap = plan.roadmap;
     const totalSteps = ["month1", "month2", "month3"].reduce(
       (total, key) => total + roadmap[key].length,
       0
     );
+    const roadmapSource =
+      plan.source === "ai"
+        ? "ai"
+        : providedMissingSkills !== null
+          ? "provided"
+          : source;
 
     return res.status(200).json({
       success: true,
       data: {
+        analysisId: analysisId || null,
         targetRole: targetRole || null,
         missingSkills,
         missingSkillNames,
@@ -274,7 +321,10 @@ async function generateRoadmap(req, res) {
         skillRoadmap,
         totalSkills: missingSkills.length,
         totalSteps,
-        source,
+        source: roadmapSource,
+        roadmapSource: plan.source,
+        model: plan.model || null,
+        provider: plan.provider || null,
         requiredSkills,
         requiredSkillsSource,
         roleSkillsModel,

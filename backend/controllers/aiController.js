@@ -11,11 +11,17 @@ const {
   getInterviewStats,
   evaluateAnswer,
 } = require("../services/interviewService");
+const {
+  transcribeInterviewAudio,
+  cleanupInterviewTranscript,
+} = require("../services/speechService");
 const { analyzeSkillGapWithAI } = require("../services/gapAnalysisService");
 
 module.exports = {
   getInterviewQuestion,
   getInterviewStats,
   evaluateAnswer,
+  transcribeInterviewAudio,
+  cleanupInterviewTranscript,
   analyzeSkillGapWithAI,
 };

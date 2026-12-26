@@ -116,6 +116,8 @@ function normalizeTextArray(value, limit = 5) {
 }
 
 function summarizeInterviewScores(rawScores) {
+  // Scores are stored on the user without a role field, so this average spans
+  // every stored mock interview. It is not filtered to the selected role.
   const scores = Array.isArray(rawScores)
     ? rawScores
         .map(Number)

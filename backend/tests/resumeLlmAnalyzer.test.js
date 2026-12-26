@@ -307,11 +307,6 @@ describe("analyzeResumeWithLLM", () => {
             },
           ],
           summary: "Strong React foundation; missing TypeScript and Docker.",
-          roadmap: {
-            month1: ["Learn TypeScript basics"],
-            month2: ["Containerize an app with Docker"],
-            month3: ["Build a typed React + Docker portfolio project"],
-          },
         },
       };
     };
@@ -345,6 +340,9 @@ describe("analyzeResumeWithLLM", () => {
     const missingNames = result.missingSkills.map((m) => m.skill);
     assert.equal(missingNames.includes("Docker"), true);
     assert.equal(missingNames.includes("TypeScript"), true);
+
+    // Roadmap planning is a separate, explicit user action.
+    assert.equal(result.roadmap, undefined);
   });
 });
 
@@ -408,6 +406,9 @@ describe("gapController.analyzeGap fallback & non-IT resume support", () => {
     assert.equal(res.out.body.data.analysis.source, "rules");
     assert.ok(res.out.body.data.requiredSkills.includes("Lesson Planning"));
     assert.equal(res.out.body.data.evidenceVerified, false);
+    assert.match(res.out.body.data.analysisId, /^analysis_[a-f0-9]{24}$/);
+    assert.equal(res.out.body.data.jobDescription, "");
+    assert.equal("roadmap" in res.out.body.data, false);
   });
 
   it("returns 400 when both resumeText and resumeSkills are empty", async () => {

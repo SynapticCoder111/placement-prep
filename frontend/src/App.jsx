@@ -10,6 +10,7 @@ import {
 } from "./lib/authStorage";
 import { applyTheme, getInitialTheme } from "./lib/theme";
 import { clearStoredAnalysis } from "./lib/analysisStorage";
+import { clearStoredRoadmapData } from "./lib/roadmapStorage";
 import AuthScreen from "./components/auth/AuthScreen";
 import Dashboard from "./components/dashboard/Dashboard";
 
@@ -42,6 +43,7 @@ export default function App() {
   function handleLogout() {
     clearSession();
     clearStoredAnalysis();
+    clearStoredRoadmapData();
     setToken(null);
     setUser(null);
     setPrefillEmail("");

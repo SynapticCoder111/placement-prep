@@ -1,10 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import axios from "axios";
-import { API_BASE_URL, getErrorMessage } from "../api";
+import { useState } from "react";
 import { normalizeMissingSkills } from "../lib/analysis";
-import { Skeleton } from "./ui";
-
-const PROGRESS_KEY = "roadmapProgress";
+import { getRoadmapProgressKey } from "../lib/roadmapStorage";
 
 const MONTHS = [
   {
@@ -37,9 +33,9 @@ function progressKey(monthKey, step) {
   return `${monthKey}::${step}`;
 }
 
-function readStoredProgress() {
+function readStoredProgress(storageKey) {
   try {
-    const parsed = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}");
+    const parsed = JSON.parse(localStorage.getItem(storageKey) || "{}");
     return parsed && typeof parsed === "object" && !Array.isArray(parsed)
       ? parsed
       : {};
@@ -48,15 +44,18 @@ function readStoredProgress() {
   }
 }
 
-function persistProgress(progress) {
+function persistProgress(storageKey, progress) {
   try {
-    localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+    localStorage.setItem(storageKey, JSON.stringify(progress));
   } catch {
     // Progress persistence is a nice-to-have; ignore storage failures.
   }
 }
 
 function sourceLabel(source) {
+  if (source === "ai") return "AI plan";
+  if (source === "rules") return "Generated plan";
+  if (source === "analysis") return "From analysis";
   if (source === "jobDescription") return "Custom JD";
   if (source === "provided") return "Latest analysis";
   return "Role profile";
@@ -76,108 +75,18 @@ function normalizeRoadmap(raw) {
   }, {});
 }
 
-export default function Roadmap({
-  analysis = null,
-  missingSkills,
-  onGoToAnalysis,
-  isActive = true,
-} = {}) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [checked, setChecked] = useState(readStoredProgress);
-
-  const loadRoadmap = useCallback(async () => {
-    // The gap-analysis response already contains the detailed roadmap, so
-    // render it immediately without a second API call.
-    if (
-      analysis?.roadmap &&
-      typeof analysis.roadmap === "object" &&
-      !Array.isArray(analysis.roadmap)
-    ) {
-      setData({
-        targetRole: analysis.targetRole || "",
-        roadmap: normalizeRoadmap(analysis.roadmap),
-        missingSkills: normalizeMissingSkills(
-          analysis.missingSkills ?? analysis.missing
-        ),
-        source: analysis.source,
-        analysis: analysis.analysis || null,
-      });
-      setLoading(false);
-      setError("");
-      setNotice("");
-      return;
-    }
-
-    const token = localStorage.getItem("token");
-
-    if (!token) {
-      setData(null);
-      setLoading(false);
-      setError("You are not logged in. Please log in again.");
-      return;
-    }
-
-    setLoading(true);
-    setError("");
-    setNotice("");
-
-    try {
-      const payload =
-        Array.isArray(missingSkills) && missingSkills.length > 0
-          ? { missingSkills }
-          : {};
-
-      const { data: response } = await axios.post(
-        `${API_BASE_URL}/resume/roadmap`,
-        payload,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      const result = response?.data || null;
-
-      setData({
-        targetRole: result?.targetRole || "",
-        roadmap: normalizeRoadmap(result?.roadmap),
-        missingSkills: normalizeMissingSkills(
-          result?.missingSkills ?? result?.missingSkillNames
-        ),
-        source: result?.source,
-        analysis: null,
-      });
-    } catch (err) {
-      setData(null);
-
-      if (err?.response?.status === 401) {
-        setError("Your session has expired. Please log in again.");
-      } else if (err?.response?.status === 400) {
-        setNotice(
-          "Run a resume analysis first so the roadmap can be built from your actual gaps."
-        );
-      } else {
-        setError(getErrorMessage(err, "Could not generate your roadmap."));
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [analysis, missingSkills]);
-
-  useEffect(() => {
-    if (!isActive) return undefined;
-
-    // Defer so the mount effect does not synchronously trigger state updates.
-    const timer = setTimeout(loadRoadmap, 0);
-    return () => clearTimeout(timer);
-  }, [isActive, loadRoadmap]);
+export default function Roadmap({ analysis = null, plan = null, onGoToAnalysis } = {}) {
+  const progressStorageKey = getRoadmapProgressKey(plan);
+  const [checked, setChecked] = useState(() =>
+    readStoredProgress(progressStorageKey)
+  );
 
   function toggleStep(monthKey, step) {
     const key = progressKey(monthKey, step);
 
     setChecked((current) => {
       const next = { ...current, [key]: !current[key] };
-      persistProgress(next);
+      persistProgress(progressStorageKey, next);
       return next;
     });
   }
@@ -185,7 +94,7 @@ export default function Roadmap({
   function resetProgress() {
     setChecked((current) => {
       const next = { ...current };
-      const roadmap = data?.roadmap || EMPTY_ROADMAP;
+      const roadmap = normalizeRoadmap(plan?.roadmap);
 
       for (const month of MONTHS) {
         for (const step of roadmap[month.key] || []) {
@@ -193,13 +102,13 @@ export default function Roadmap({
         }
       }
 
-      persistProgress(next);
+      persistProgress(progressStorageKey, next);
       return next;
     });
   }
 
-  const roadmap = normalizeRoadmap(data?.roadmap);
-  const missing = Array.isArray(data?.missingSkills) ? data.missingSkills : [];
+  const roadmap = normalizeRoadmap(plan?.roadmap);
+  const missing = normalizeMissingSkills(plan?.missingSkills);
   const totalSteps = MONTHS.reduce(
     (total, month) => total + roadmap[month.key].length,
     0
@@ -227,7 +136,7 @@ export default function Roadmap({
           </p>
         </div>
 
-        {data && totalSteps > 0 && (
+        {plan && totalSteps > 0 && (
           <button
             type="button"
             onClick={resetProgress}
@@ -239,33 +148,34 @@ export default function Roadmap({
         )}
       </header>
 
-      {loading && <RoadmapSkeleton />}
-
-      {!loading && notice && (
+      {!plan && (
         <EmptyState
-          title="Run a resume analysis first"
-          copy={notice}
+          title={
+            analysis
+              ? "Generate the roadmap in Analysis"
+              : "Run a resume analysis first"
+          }
+          copy={
+            analysis
+              ? "Your analysis is ready. Open the Analysis tab and click Generate roadmap to build your three-month plan."
+              : "Run a resume analysis first so the roadmap can be built from your actual gaps."
+          }
           actionLabel={onGoToAnalysis ? "Go to analysis" : ""}
           onAction={onGoToAnalysis}
         />
       )}
 
-      {!loading && error && (
-        <p role="alert" className="mt-5 text-sm text-danger">
-          {error}
-        </p>
-      )}
-
-      {!loading && !notice && !error && data && (
+      {plan && (
         <>
           <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 small-text">
-            <span>{sourceLabel(data.source)}</span>
-            <span>{data.targetRole || "Your target role"}</span>
-            {data.analysis?.source === "ai" && <span>AI plan</span>}
+            <span>{sourceLabel(plan.source)}</span>
+            <span>{plan.targetRole || "Your target role"}</span>
           </div>
 
-          {data.analysis?.summary && (
-            <p className="accent-rule mt-4 body-text">{data.analysis.summary}</p>
+          {plan.analysis?.summary && (
+            <p className="accent-rule mt-4 body-text">
+              {plan.analysis.summary}
+            </p>
           )}
 
           {missing.length > 0 && (
@@ -315,7 +225,7 @@ export default function Roadmap({
               <p className="h3">No skill gaps found</p>
               <p className="mt-1 body-text text-muted">
                 You already match every requirement for{" "}
-                {data.targetRole || "this target"}. Keep building projects and
+                {plan.targetRole || "this target"}. Keep building projects and
                 revisit this roadmap when you change roles.
               </p>
             </div>
@@ -431,43 +341,6 @@ function EmptyState({ title, copy, actionLabel, onAction }) {
           {actionLabel}
         </button>
       )}
-    </div>
-  );
-}
-
-function RoadmapSkeleton() {
-  return (
-    <div className="mt-5 space-y-4">
-      <div className="panel-2 p-4">
-        <div className="flex items-end justify-between gap-2">
-          <div className="space-y-2">
-            <Skeleton className="h-3 w-40" />
-            <Skeleton className="h-8 w-20" />
-          </div>
-          <Skeleton className="h-3 w-28" />
-        </div>
-        <Skeleton className="mt-3 h-2 w-full" />
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        {[0, 1, 2].map((item) => (
-          <div key={item} className="panel-2 p-4">
-            <div className="flex items-start justify-between gap-2">
-              <div className="space-y-2">
-                <Skeleton className="h-3 w-24" />
-                <Skeleton className="h-4 w-40" />
-              </div>
-              <Skeleton className="h-5 w-12" />
-            </div>
-            <Skeleton className="mt-3 h-2 w-full" />
-            <div className="mt-3 space-y-2">
-              <Skeleton className="h-5 w-full" />
-              <Skeleton className="h-5 w-4/5" />
-              <Skeleton className="h-5 w-3/4" />
-            </div>
-          </div>
-        ))}
-      </div>
     </div>
   );
 }

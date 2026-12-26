@@ -8,6 +8,35 @@ const UPLOAD_DIR = path.join(__dirname, "..", "uploads");
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
+const MAX_AUDIO_SIZE = 25 * 1024 * 1024; // 25 MB (Groq Whisper free-tier limit)
+
+const ALLOWED_AUDIO_MIMES = new Set([
+  "audio/webm",
+  "video/webm",
+  "audio/ogg",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/wave",
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/mp4",
+  "audio/m4a",
+  "audio/x-m4a",
+  "audio/flac",
+  "audio/x-flac",
+]);
+
+const ALLOWED_AUDIO_EXTENSIONS = new Set([
+  ".webm",
+  ".ogg",
+  ".wav",
+  ".mp3",
+  ".mp4",
+  ".m4a",
+  ".flac",
+  ".mpeg",
+  ".mpga",
+]);
 
 const storage = multer.diskStorage({
   destination(req, file, cb) {
@@ -75,4 +104,71 @@ function uploadResumePdf(req, res, next) {
   });
 }
 
-module.exports = { uploadResumePdf, UPLOAD_DIR, MAX_FILE_SIZE };
+function audioFileFilter(req, file, cb) {
+  const baseMime = String(file.mimetype || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  const ext = path.extname(file.originalname || "").toLowerCase();
+
+  if (
+    !ALLOWED_AUDIO_MIMES.has(baseMime) &&
+    !ALLOWED_AUDIO_EXTENSIONS.has(ext)
+  ) {
+    const err = new Error(
+      "Unsupported audio format. Record WebM, WAV, MP3, OGG, M4A, or FLAC audio."
+    );
+    err.code = "INVALID_AUDIO_TYPE";
+    return cb(err);
+  }
+
+  cb(null, true);
+}
+
+const audioUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_AUDIO_SIZE, files: 1 },
+  fileFilter: audioFileFilter,
+});
+
+/**
+ * Accepts one audio recording in memory under the multipart field "audio".
+ */
+function uploadAudioClip(req, res, next) {
+  audioUpload.single("audio")(req, res, (err) => {
+    if (!err) return next();
+
+    if (err.code === "INVALID_AUDIO_TYPE") {
+      return res.status(400).json({
+        success: false,
+        message: err.message,
+      });
+    }
+
+    if (err instanceof multer.MulterError) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return res.status(413).json({
+          success: false,
+          message: "The audio recording must be 25 MB or smaller.",
+        });
+      }
+      if (err.code === "LIMIT_UNEXPECTED_FILE") {
+        return res.status(400).json({
+          success: false,
+          message: "Unexpected file field. Send the recording as 'audio'.",
+        });
+      }
+      return res.status(400).json({ success: false, message: err.message });
+    }
+
+    return next(err);
+  });
+}
+
+module.exports = {
+  uploadResumePdf,
+  uploadAudioClip,
+  UPLOAD_DIR,
+  MAX_FILE_SIZE,
+  MAX_AUDIO_SIZE,
+};

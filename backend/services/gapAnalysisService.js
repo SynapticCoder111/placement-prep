@@ -3,12 +3,10 @@ const {
   resolveTargetRole,
   buildMissingSkillDetails,
 } = require("../utils/skillExtractor");
-const { generateMonthlyRoadmap } = require("../utils/roadmapGenerator");
 const { callLlmJson, getLlmConfig } = require("../llm/groqClient");
 const { GAP_ENRICHMENT_SCHEMA } = require("../constants/aiSchemas");
 
 const MAX_GAP_RESUME_CHARS = 7000;
-const MONTH_KEYS = ["month1", "month2", "month3"];
 
 /**
  * Caches an AI/fallback profile on the user when they analyze a custom role
@@ -53,26 +51,6 @@ function mergeUniqueSkills(...lists) {
   return merged;
 }
 
-function normalizeGapRoadmap(raw) {
-  const source = raw && typeof raw === "object" ? raw : {};
-
-  return MONTH_KEYS.reduce((result, key) => {
-    result[key] = Array.isArray(source[key])
-      ? source[key]
-          .filter((item) => typeof item === "string" && item.trim())
-          .map((item) => item.trim())
-          .slice(0, 6)
-      : [];
-    return result;
-  }, {});
-}
-
-function hasRoadmapItems(roadmap) {
-  return MONTH_KEYS.some(
-    (key) => Array.isArray(roadmap?.[key]) && roadmap[key].length > 0
-  );
-}
-
 function fallbackGapSummary(role, gap) {
   const total = (gap?.matched?.length || 0) + (gap?.missing?.length || 0);
 
@@ -88,12 +66,8 @@ function fallbackGapSummary(role, gap) {
 }
 
 function buildFallbackGapAnalysis(role, gap) {
-  const missingSkills = buildMissingSkillDetails(gap?.missing || [], role);
-  const roadmap = generateMonthlyRoadmap(missingSkills, role);
-
   return {
-    missingSkills,
-    roadmap,
+    missingSkills: buildMissingSkillDetails(gap?.missing || [], role),
     summary: fallbackGapSummary(role, gap),
     source: "rules",
     model: null,
@@ -102,8 +76,8 @@ function buildFallbackGapAnalysis(role, gap) {
 
 /**
  * Keeps the deterministic gap as the source of truth, then enriches it with
- * the model's severity, reasons, summary and monthly plan. This prevents the
- * LLM from inventing missing skills that were not actually absent.
+ * the model's severity, reasons, and summary. This prevents the LLM from
+ * inventing missing skills that were not actually absent.
  */
 function normalizeAIGapAnalysis(raw, { role, gap, model }) {
   const fallback = buildFallbackGapAnalysis(role, gap);
@@ -132,13 +106,6 @@ function normalizeAIGapAnalysis(raw, { role, gap, model }) {
     );
   });
 
-  const aiRoadmap = normalizeGapRoadmap(raw?.roadmap);
-  const roadmap = MONTH_KEYS.reduce((result, key) => {
-    result[key] =
-      aiRoadmap[key]?.length > 0 ? aiRoadmap[key] : fallback.roadmap[key];
-    return result;
-  }, {});
-
   const summary =
     typeof raw?.summary === "string" && raw.summary.trim()
       ? raw.summary.trim().slice(0, 420)
@@ -146,7 +113,6 @@ function normalizeAIGapAnalysis(raw, { role, gap, model }) {
 
   return {
     missingSkills,
-    roadmap: hasRoadmapItems(roadmap) ? roadmap : fallback.roadmap,
     summary,
     source: "ai",
     model,
@@ -164,12 +130,7 @@ function buildGapPrompt({ role, resumeSkills, requiredSkills, resumeText, gap })
     '  "summary": "Two short sentences for the student.",',
     '  "missingSkills": [',
     '    { "skill": "DSA", "severity": "High", "reason": "Needed for coding interviews." }',
-    "  ],",
-    '  "roadmap": {',
-    '    "month1": ["Action 1", "Action 2"],',
-    '    "month2": ["Action 1", "Action 2"],',
-    '    "month3": ["Action 1", "Action 2"]',
-    "  }",
+    "  ]",
     "}",
     "",
     "Rules:",
@@ -178,12 +139,8 @@ function buildGapPrompt({ role, resumeSkills, requiredSkills, resumeText, gap })
     "- severity must be exactly High, Medium, or Low.",
     "- High means a core interview or daily-work requirement; Medium means commonly expected; Low means a nice-to-have.",
     "- Each reason must be specific and at most 18 words.",
-    "- The roadmap must be a realistic three-month plan with 2-5 actionable items per month.",
-    "- Month 1 should cover foundations and setup.",
-    "- Month 2 should cover frameworks, APIs, databases, and integration.",
-    "- Month 3 should cover DSA/interview preparation, a portfolio project, and mock interviews.",
     "- Do not invent experience, employers, certifications, or skills.",
-    "- Do not repeat tasks. Do not return markdown or commentary outside the JSON.",
+    "- Do not return markdown or commentary outside the JSON.",
   ].join("\n");
 
   const user = [
@@ -203,10 +160,10 @@ function buildGapPrompt({ role, resumeSkills, requiredSkills, resumeText, gap })
 
 /**
  * Produces the detailed gap contract:
- * { missingSkills: [{ skill, severity, reason }], roadmap: { month1, month2, month3 }, summary }.
+ * { missingSkills: [{ skill, severity, reason }], summary }.
  *
- * The function always falls back to deterministic priorities and the local
- * roadmap generator, so a missing/rejected LLM key never breaks the API.
+ * Roadmap planning is intentionally separate and only runs when the user
+ * requests it after the analysis succeeds.
  */
 async function analyzeSkillGapWithAI({
   role,

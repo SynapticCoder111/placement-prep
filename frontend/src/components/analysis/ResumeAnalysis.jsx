@@ -25,6 +25,11 @@ export default function ResumeAnalysis({
   onSkillsUpdated,
   onAnalysisStart,
   onAnalysisEnd,
+  roadmapPlan,
+  roadmapLoading,
+  roadmapError,
+  onGenerateRoadmap,
+  onViewRoadmap,
   isActive,
 }) {
   const initialRole = toRoleInputState(targetRole || readStoredTargetRole());
@@ -33,8 +38,12 @@ export default function ResumeAnalysis({
   const [customRole, setCustomRole] = useState(initialRole.customRole);
   const [file, setFile] = useState(null);
   const [hasSavedResume, setHasSavedResume] = useState(false);
-  const [jobDescription, setJobDescription] = useState("");
-  const [showJobDescription, setShowJobDescription] = useState(false);
+  const [jobDescription, setJobDescription] = useState(
+    result?.jobDescription || ""
+  );
+  const [showJobDescription, setShowJobDescription] = useState(
+    Boolean(result?.jobDescription)
+  );
   const [collapsed, setCollapsed] = useState(Boolean(result));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -358,7 +367,15 @@ export default function ResumeAnalysis({
       )}
 
       {result ? (
-        <AnalysisResults result={result} isActive={isActive} />
+        <AnalysisResults
+          result={result}
+          isActive={isActive}
+          roadmapPlan={roadmapPlan}
+          roadmapLoading={roadmapLoading}
+          roadmapError={roadmapError}
+          onGenerateRoadmap={onGenerateRoadmap}
+          onViewRoadmap={onViewRoadmap}
+        />
       ) : (
         <div className="mt-5 border border-dashed border-app px-4 py-5">
           <p className="small-text">

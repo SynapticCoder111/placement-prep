@@ -8,7 +8,7 @@
 const GAP_ENRICHMENT_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["summary", "missingSkills", "roadmap"],
+  required: ["summary", "missingSkills"],
   properties: {
     summary: { type: "string" },
     missingSkills: {
@@ -24,16 +24,17 @@ const GAP_ENRICHMENT_SCHEMA = {
         },
       },
     },
-    roadmap: {
-      type: "object",
-      additionalProperties: false,
-      required: ["month1", "month2", "month3"],
-      properties: {
-        month1: { type: "array", items: { type: "string" } },
-        month2: { type: "array", items: { type: "string" } },
-        month3: { type: "array", items: { type: "string" } },
-      },
-    },
+  },
+};
+
+const ROADMAP_PLAN_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["month1", "month2", "month3"],
+  properties: {
+    month1: { type: "array", items: { type: "string" } },
+    month2: { type: "array", items: { type: "string" } },
+    month3: { type: "array", items: { type: "string" } },
   },
 };
 
@@ -93,7 +94,6 @@ const RESUME_ANALYSIS_SCHEMA = {
     "missingSkills",
     "predictedRoles",
     "summary",
-    "roadmap",
   ],
   properties: {
     requiredSkills: {
@@ -156,16 +156,6 @@ const RESUME_ANALYSIS_SCHEMA = {
       },
     },
     summary: { type: "string" },
-    roadmap: {
-      type: "object",
-      additionalProperties: false,
-      required: ["month1", "month2", "month3"],
-      properties: {
-        month1: { type: "array", items: { type: "string" } },
-        month2: { type: "array", items: { type: "string" } },
-        month3: { type: "array", items: { type: "string" } },
-      },
-    },
   },
 };
 
@@ -181,10 +171,22 @@ const ROLE_SKILLS_SCHEMA = {
   },
 };
 
+const TRANSCRIPT_CLEANUP_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["cleanedTranscript", "editsApplied"],
+  properties: {
+    cleanedTranscript: { type: "string" },
+    editsApplied: { type: "boolean" },
+  },
+};
+
 module.exports = {
   GAP_ENRICHMENT_SCHEMA,
   INTERVIEW_EVAL_SCHEMA,
   RESUME_PROFILE_SCHEMA,
   RESUME_ANALYSIS_SCHEMA,
+  ROADMAP_PLAN_SCHEMA,
   ROLE_SKILLS_SCHEMA,
+  TRANSCRIPT_CLEANUP_SCHEMA,
 };

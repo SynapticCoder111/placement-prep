@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import api from "../../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import api, { getErrorMessage } from "../../api";
 import { EMPTY_INTERVIEW_STATS } from "../../constants/ui";
 import {
   getMatchPercentage,
@@ -8,7 +8,11 @@ import {
   getRequiredSkills,
 } from "../../lib/analysis";
 import { readStoredAnalysis, saveStoredAnalysis } from "../../lib/analysisStorage";
-import { clampScore } from "../../lib/format";
+import { clampScore, hasNumericScore } from "../../lib/format";
+import {
+  readRoadmapPlan,
+  saveRoadmapPlan,
+} from "../../lib/roadmapStorage";
 import ResumeAnalysis from "../analysis/ResumeAnalysis";
 import Roadmap from "../Roadmap";
 import MockInterview from "../MockInterview";
@@ -21,6 +25,14 @@ const TABS = [
   { id: "interview", label: "Interview" },
 ];
 
+function isSameAnalysis(current, requested) {
+  if (!current || !requested) return false;
+  if (requested.analysisId) {
+    return current.analysisId === requested.analysisId;
+  }
+  return current === requested;
+}
+
 export default function Dashboard({
   user,
   onLogout,
@@ -32,6 +44,12 @@ export default function Dashboard({
   const [activeTab, setActiveTab] = useState("analysis");
   const [gapResult, setGapResult] = useState(readStoredAnalysis);
   const [gapLoading, setGapLoading] = useState(false);
+  const [roadmapPlan, setRoadmapPlan] = useState(() =>
+    readRoadmapPlan(readStoredAnalysis())
+  );
+  const [roadmapLoading, setRoadmapLoading] = useState(false);
+  const [roadmapError, setRoadmapError] = useState("");
+  const gapResultRef = useRef(gapResult);
   const [interviewStats, setInterviewStats] = useState(EMPTY_INTERVIEW_STATS);
   const [interviewLoading, setInterviewLoading] = useState(true);
 
@@ -64,14 +82,94 @@ export default function Dashboard({
     return () => clearTimeout(timer);
   }, [refreshInterviewStats]);
 
+  useEffect(() => {
+    gapResultRef.current = gapResult;
+  }, [gapResult]);
+
+  function handleSkillsUpdated(nextSkills, uploadData) {
+    // A new resume replaces the previous one, so clear any prior analysis and
+    // roadmap until the new analysis succeeds.
+    setGapResult(null);
+    setRoadmapPlan(null);
+    setRoadmapError("");
+    saveStoredAnalysis(null);
+    onSkillsUpdated?.(nextSkills, uploadData);
+  }
+
   function handleGapAnalyzed(nextResult) {
     setGapResult(nextResult || null);
     setGapLoading(false);
+    setRoadmapLoading(false);
+    setRoadmapError("");
     saveStoredAnalysis(nextResult || null);
+    setRoadmapPlan(readRoadmapPlan(nextResult));
 
     if (nextResult?.targetRole) {
       onTargetRoleUpdated?.(nextResult.targetRole);
     }
+  }
+
+  async function handleGenerateRoadmap() {
+    if (!gapResult || roadmapLoading) return;
+
+    const requestedAnalysis = gapResult;
+    const missingSkills =
+      requestedAnalysis.missingSkillDetails ??
+      requestedAnalysis.missingSkills ??
+      requestedAnalysis.missing ??
+      [];
+
+    setRoadmapLoading(true);
+    setRoadmapError("");
+
+    try {
+      const { data } = await api.post("/resume/roadmap", {
+        analysisId: requestedAnalysis.analysisId || "",
+        analysisSummary: requestedAnalysis.analysis?.summary || "",
+        targetRole: requestedAnalysis.targetRole || "",
+        jobDescription: requestedAnalysis.jobDescription || "",
+        missingSkills,
+      });
+
+      const result = data?.data;
+      const savedPlan = saveRoadmapPlan({
+        analysisId:
+          result?.analysisId || requestedAnalysis.analysisId || null,
+        targetRole: result?.targetRole || requestedAnalysis.targetRole || "",
+        roadmap: result?.roadmap,
+        missingSkills: result?.missingSkills || missingSkills,
+        source: result?.roadmapSource || result?.source || "provided",
+        analysis: requestedAnalysis.analysis || null,
+        jobDescription: requestedAnalysis.jobDescription || "",
+        generatedAt: new Date().toISOString(),
+      });
+
+      if (!savedPlan) {
+        throw new Error("The server did not return a roadmap.");
+      }
+
+      // The plan is saved for its analysis even if the user started another
+      // analysis while this request was running. Only replace the visible plan
+      // and switch tabs when the analysis is still the current one.
+      if (isSameAnalysis(gapResultRef.current, requestedAnalysis)) {
+        setRoadmapPlan(savedPlan);
+        setActiveTab("roadmap");
+      }
+    } catch (err) {
+      if (isSameAnalysis(gapResultRef.current, requestedAnalysis)) {
+        setRoadmapError(
+          err?.response?.status === 401
+            ? "Your session has expired. Please log in again."
+            : getErrorMessage(err, "Could not generate your roadmap.")
+        );
+      }
+    } finally {
+      setRoadmapLoading(false);
+    }
+  }
+
+  function handleViewRoadmap() {
+    setActiveTab("roadmap");
   }
 
   function handleInterviewEvaluated(nextData) {
@@ -94,14 +192,20 @@ export default function Dashboard({
   const requiredCount =
     getRequiredSkills(gapResult).length || matchedCount + missingCount;
   const resumeMatch = getMatchPercentage(gapResult);
-  const hasResumeMatch = Boolean(gapResult) && requiredCount > 0;
+  const hasResumeMatch =
+    Boolean(gapResult) &&
+    requiredCount > 0 &&
+    hasNumericScore(gapResult.matchPercentage);
   const interviewScoreMax =
     Number(interviewStats.scoreMax) || EMPTY_INTERVIEW_STATS.scoreMax;
   const averageInterviewScore = clampScore(
     interviewStats.averageInterviewScore,
     interviewScoreMax
   );
-  const hasInterviews = Number(interviewStats.interviewCount) > 0;
+  const interviewCount = Number(interviewStats.interviewCount) || 0;
+  const hasInterviews =
+    interviewCount > 0 &&
+    hasNumericScore(interviewStats.averageInterviewScore);
   const hasAnySignal = hasResumeMatch || hasInterviews;
   const overallReadiness =
     hasResumeMatch && hasInterviews
@@ -111,14 +215,13 @@ export default function Dashboard({
         : hasInterviews
           ? Math.round(averageInterviewScore)
           : 0;
-  const readinessLabel =
-    overallReadiness >= 75
+  const readinessLabel = !hasAnySignal
+    ? "Not assessed yet"
+    : overallReadiness >= 75
       ? "Placement ready"
       : overallReadiness >= 50
         ? "Making good progress"
-        : overallReadiness > 0
-          ? "Keep building"
-          : "Not assessed yet";
+        : "Keep building";
 
   const summary = {
     resumeMatch,
@@ -149,6 +252,7 @@ export default function Dashboard({
           email={user?.email}
           targetRole={targetRole}
           skills={skills}
+          hasExistingResume={hasExistingResume}
           interviewStats={interviewStats}
           gapResult={gapResult}
           gapLoading={gapLoading}
@@ -197,9 +301,17 @@ export default function Dashboard({
               hasExistingResume={hasExistingResume}
               result={gapResult}
               onAnalyzed={handleGapAnalyzed}
-              onSkillsUpdated={onSkillsUpdated}
-              onAnalysisStart={() => setGapLoading(true)}
+              onSkillsUpdated={handleSkillsUpdated}
+              onAnalysisStart={() => {
+                setGapLoading(true);
+                setRoadmapError("");
+              }}
               onAnalysisEnd={() => setGapLoading(false)}
+              roadmapPlan={roadmapPlan}
+              roadmapLoading={roadmapLoading}
+              roadmapError={roadmapError}
+              onGenerateRoadmap={handleGenerateRoadmap}
+              onViewRoadmap={handleViewRoadmap}
               isActive={activeTab === "analysis"}
             />
           </div>
@@ -211,10 +323,10 @@ export default function Dashboard({
             hidden={activeTab !== "roadmap"}
           >
             <Roadmap
+              key={roadmapPlan?.analysisId || "no-roadmap"}
               analysis={gapResult}
-              missingSkills={gapResult?.missing}
+              plan={roadmapPlan}
               onGoToAnalysis={() => setActiveTab("analysis")}
-              isActive={activeTab === "roadmap"}
             />
           </div>
 

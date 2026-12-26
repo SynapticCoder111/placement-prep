@@ -6,7 +6,6 @@ const {
   getSkillInsight,
   SEVERITY_RANK,
 } = require("../utils/skillExtractor");
-const { generateMonthlyRoadmap } = require("../utils/roadmapGenerator");
 const {
   RESUME_PROFILE_SCHEMA,
   RESUME_ANALYSIS_SCHEMA,
@@ -14,7 +13,6 @@ const {
 
 const MAX_RESUME_CHARS = 12000;
 const MAX_JD_CHARS = 6000;
-const MONTH_KEYS = ["month1", "month2", "month3"];
 const IMPORTANCE_WEIGHT = { High: 3, Medium: 2, Low: 1 };
 const VALID_FIT_LEVELS = new Set(["Strong", "Moderate", "Stretch"]);
 
@@ -263,28 +261,6 @@ function normalizeRequiredSkills(rawRequired, hasJobDescription) {
   return normalized;
 }
 
-function normalizeRoadmap(rawRoadmap, missingSkills, targetRole) {
-  const source = rawRoadmap && typeof rawRoadmap === "object" ? rawRoadmap : {};
-  const fallback =
-    missingSkills.length > 0
-      ? generateMonthlyRoadmap(missingSkills, targetRole)
-      : { month1: [], month2: [], month3: [] };
-
-  const roadmap = {};
-  for (const key of MONTH_KEYS) {
-    const items = Array.isArray(source[key])
-      ? source[key]
-          .filter((item) => typeof item === "string" && item.trim())
-          .map((item) => item.trim().slice(0, 220))
-          .slice(0, 5)
-      : [];
-
-    roadmap[key] = items.length > 0 ? items : fallback[key];
-  }
-
-  return roadmap;
-}
-
 /**
  * Performs zero-hallucination gap analysis between a candidate's resume and
  * both targetRole and optional jobDescription. Every matched skill is verified
@@ -320,7 +296,6 @@ async function analyzeResumeWithLLM({
     "4. For missingSkills: include every requiredSkill not proven in resumeText, with severity (High, Medium, or Low), a factual reason (<= 18 words), and source.",
     "5. For predictedRoles: suggest up to 3 realistic job roles with fitLevel (Strong, Moderate, or Stretch), reason, and a verbatim evidence quote from resumeText.",
     "6. Write a factual 2-3 sentence summary referencing ONLY verified matched/missing skills, targetRole, and jobDescription (if provided). Do not invent employers, degrees, years, or metrics.",
-    "7. Build a realistic 3-month roadmap (month1, month2, month3) with 2-5 actionable items per month targeting missingSkills for targetRole.",
   ].join("\n");
 
   const userPrompt = [
@@ -467,6 +442,8 @@ async function analyzeResumeWithLLM({
     (a, b) => (SEVERITY_RANK[a.severity] ?? 1) - (SEVERITY_RANK[b.severity] ?? 1)
   );
 
+  // Match is an unweighted count. Readiness weights each required skill by
+  // importance (High=3, Medium=2, Low=1), so the two can differ.
   const matchPercentage =
     normalizedRequired.length === 0
       ? 0
@@ -479,11 +456,6 @@ async function analyzeResumeWithLLM({
   const predictedRoles = normalizePredictedRoles(
     llmRes.data.predictedRoles,
     safeResume
-  );
-  const roadmap = normalizeRoadmap(
-    llmRes.data.roadmap,
-    missingSkills,
-    safeRole || "your target role"
   );
 
   const fallbackSummary =
@@ -505,7 +477,6 @@ async function analyzeResumeWithLLM({
     missingSkills,
     missingSkillDetails: missingSkills,
     missingSkillNames: missing,
-    roadmap,
     summary,
     source: "ai",
     model: llmRes.model || null,

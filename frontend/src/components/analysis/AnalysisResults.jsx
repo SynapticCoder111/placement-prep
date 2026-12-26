@@ -7,9 +7,18 @@ import {
   getReadinessScore,
   getRequiredSkills,
 } from "../../lib/analysis";
+import { hasNumericScore } from "../../lib/format";
 import { GapSeverityChart, SkillCoverageChart } from "./AnalysisCharts";
 
-export default function AnalysisResults({ result, isActive }) {
+export default function AnalysisResults({
+  result,
+  isActive,
+  roadmapPlan = null,
+  roadmapLoading = false,
+  roadmapError = "",
+  onGenerateRoadmap,
+  onViewRoadmap,
+}) {
   if (!result) return null;
 
   const matched = getMatchedSkills(result);
@@ -22,6 +31,11 @@ export default function AnalysisResults({ result, isActive }) {
   const { matchedDetails, evidenceBySkill } = getEvidenceMap(result);
   const matchPercentage = getMatchPercentage(result);
   const readinessScore = getReadinessScore(result);
+  const readinessSource = result.readinessScore ?? result.matchPercentage;
+  const hasMatchData =
+    required.length > 0 && hasNumericScore(result.matchPercentage);
+  const hasReadinessData =
+    required.length > 0 && hasNumericScore(readinessSource);
   const roleCoverage =
     required.length > 0
       ? Math.min(100, Math.round((matched.length / required.length) * 100))
@@ -34,6 +48,12 @@ export default function AnalysisResults({ result, isActive }) {
         : "Role profile";
   const analysisSource =
     result.analysis?.source === "ai" ? "AI analysis" : "Rule-based analysis";
+  const matchExplanation =
+    "Percentage of required skills found in your resume. Each required skill counts once, regardless of importance.";
+  const readinessExplanation =
+    result.analysis?.source === "ai"
+      ? "Weighted resume-only coverage: High requirements count 3, Medium 2, Low 1. The dashboard's Overall Readiness can also include interviews."
+      : "Resume-only coverage with every requirement weighted equally, so it equals Resume Match. The dashboard's Overall Readiness can also include interviews.";
 
   return (
     <div className="mt-6 space-y-4">
@@ -51,16 +71,34 @@ export default function AnalysisResults({ result, isActive }) {
             </div>
           </div>
 
-          <div className="flex gap-6">
-            <div>
-              <p className="caption">Match</p>
-              <p className="mt-1 text-4xl font-semibold">{matchPercentage}%</p>
+          <div className="grid w-full gap-4 sm:w-auto sm:grid-cols-2 sm:gap-6">
+            <div className="max-w-64">
+              <p className="caption">Resume Match</p>
+              <p
+                className={`mt-1 font-semibold ${
+                  hasMatchData ? "text-4xl" : "text-base leading-6"
+                }`}
+              >
+                {hasMatchData ? `${matchPercentage}%` : "Not yet available"}
+              </p>
+              <p className="mt-1 text-xs leading-5 text-muted">
+                {matchExplanation}
+              </p>
             </div>
-            <div>
-              <p className="caption">Readiness</p>
-              <p className="mt-1 text-4xl font-semibold">
-                {readinessScore}
-                <span className="small-text"> / 100</span>
+            <div className="max-w-64">
+              <p className="caption">Resume Readiness</p>
+              <p
+                className={`mt-1 font-semibold ${
+                  hasReadinessData ? "text-4xl" : "text-base leading-6"
+                }`}
+              >
+                {hasReadinessData ? readinessScore : "Not yet available"}
+                {hasReadinessData && (
+                  <span className="small-text"> / 100</span>
+                )}
+              </p>
+              <p className="mt-1 text-xs leading-5 text-muted">
+                {readinessExplanation}
               </p>
             </div>
           </div>
@@ -69,13 +107,15 @@ export default function AnalysisResults({ result, isActive }) {
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <div>
             <div className="flex items-center justify-between gap-2 small-text">
-              <span>Resume match</span>
-              <span>{matchPercentage}%</span>
+              <span>Resume Match</span>
+              <span>
+                {hasMatchData ? `${matchPercentage}%` : "Not yet available"}
+              </span>
             </div>
             <div className="progress-track mt-1.5">
               <div
                 className="progress-fill"
-                style={{ width: `${matchPercentage}%` }}
+                style={{ width: `${hasMatchData ? matchPercentage : 0}%` }}
               />
             </div>
           </div>
@@ -83,7 +123,9 @@ export default function AnalysisResults({ result, isActive }) {
             <div className="flex items-center justify-between gap-2 small-text">
               <span>Role coverage</span>
               <span>
-                {matched.length} of {required.length}
+                {required.length > 0
+                  ? `${matched.length} of ${required.length}`
+                  : "Not yet available"}
               </span>
             </div>
             <div className="progress-track mt-1.5">
@@ -133,6 +175,43 @@ export default function AnalysisResults({ result, isActive }) {
           items={[...mediumPriority, ...lowPriority]}
           emptyText="No lower-priority gaps."
         />
+      </div>
+
+      <div className="panel-2 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="caption">Roadmap</p>
+            <p className="mt-1 body-text">
+              {roadmapPlan
+                ? "Your three-month plan is ready. Open it without regenerating."
+                : "Turn these prioritized gaps into a focused three-month plan."}
+            </p>
+            {roadmapError && (
+              <p role="alert" className="mt-2 text-sm text-danger">
+                {roadmapError} Try again.
+              </p>
+            )}
+          </div>
+
+          {roadmapPlan ? (
+            <button
+              type="button"
+              onClick={onViewRoadmap}
+              className="btn btn-primary"
+            >
+              View roadmap
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onGenerateRoadmap}
+              disabled={roadmapLoading || !onGenerateRoadmap}
+              className="btn btn-primary"
+            >
+              {roadmapLoading ? "Generating roadmap..." : "Generate roadmap"}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="panel-2 p-4 sm:p-5">
