@@ -237,7 +237,7 @@ export default function Dashboard({
   };
 
   return (
-    <div className="min-h-screen">
+    <div className="app-flat min-h-screen">
       <DashboardHeader
         name={name}
         email={user?.email}
@@ -263,7 +263,7 @@ export default function Dashboard({
         <div
           role="tablist"
           aria-label="Dashboard sections"
-          className="mt-6 flex flex-wrap gap-1 border-b border-app"
+          className="mt-6 inline-flex flex-wrap gap-1.5 rounded-full border border-app bg-[var(--surface)] p-1.5 shadow-sm"
         >
           {TABS.map((tab) => {
             const isActive = activeTab === tab.id;
@@ -277,10 +277,10 @@ export default function Dashboard({
                 aria-selected={isActive}
                 aria-controls={`dashboard-panel-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
-                className={`-mb-px border-b-2 px-3 py-2.5 text-sm font-semibold transition-colors ${
+                className={`rounded-full px-5 py-2 text-sm font-semibold transition-all ${
                   isActive
-                    ? "border-[var(--accent)] text-app"
-                    : "border-transparent text-muted hover:text-app"
+                    ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm"
+                    : "text-muted hover:text-app hover:bg-[var(--surface-2)]"
                 }`}
               >
                 {tab.label}
@@ -347,7 +347,7 @@ export default function Dashboard({
       </main>
 
       <footer className="border-t border-app px-4 py-6 text-center text-xs text-muted sm:px-6">
-        Placement Prep · Resume analysis, roadmap and interview practice
+        PrepPilot · Resume analysis, roadmap and interview practice
       </footer>
     </div>
   );

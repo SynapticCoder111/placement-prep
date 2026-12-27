@@ -65,11 +65,11 @@ export default function App() {
           "",
         predictedRoles: Array.isArray(uploadData?.predictedRoles)
           ? uploadData.predictedRoles
-          : previous?.predictedRoles ?? [],
+          : (previous?.predictedRoles ?? []),
         resumeSummary:
           typeof uploadData?.resumeSummary === "string"
             ? uploadData.resumeSummary
-            : previous?.resumeSummary ?? "",
+            : (previous?.resumeSummary ?? ""),
       };
       saveStoredUser(next);
       return next;
